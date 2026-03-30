@@ -1,0 +1,115 @@
+{
+  description = "NixOS on Fairphone 6";
+
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    flake-utils.url = "github:numtide/flake-utils";
+  };
+
+  outputs = {
+    nixpkgs,
+    flake-utils,
+    ...
+  }: let
+    # Build Android boot.img from NixOS config
+    mkBootImage = nixosConfig: pkgs:
+      pkgs.runCommand "boot.img" {
+        nativeBuildInputs = with pkgs; [android-tools];
+      } ''
+        kernelPath="${nixosConfig.config.system.build.kernel}"
+        initrdPath="${nixosConfig.config.system.build.initialRamdisk}/initrd"
+        initPath="${builtins.unsafeDiscardStringContext nixosConfig.config.system.build.toplevel}/init"
+
+        kernelParams="${builtins.toString nixosConfig.config.boot.kernelParams}"
+        cmdline="$kernelParams init=$initPath"
+
+        # Concatenate kernel with DTB (bootloader expects single file)
+        cat "$kernelPath/Image.gz" "$kernelPath/dtbs/qcom/milos-fairphone-fp6.dtb" > Image-with-dtb.gz
+
+        # Build Android boot image - parameters from deviceinfo
+        mkbootimg \
+          --header_version 2 \
+          --kernel Image-with-dtb.gz \
+          --ramdisk "$initrdPath" \
+          --cmdline "$cmdline" \
+          --base 0x00000000 \
+          --kernel_offset 0x00008000 \
+          --ramdisk_offset 0x01000000 \
+          --dtb_offset 0x01f00000 \
+          --tags_offset 0x00000100 \
+          --pagesize 4096 \
+          --os_version 99.87.36 \
+          --os_patch_level 2099-12-31 \
+          --dtb "$kernelPath/dtbs/qcom/milos-fairphone-fp6.dtb" \
+          -o "$out"
+
+        echo "Boot image created: $(stat -c%s "$out") bytes"
+      '';
+
+    # Build ext4 rootfs image
+    mkRootfsImage = nixosConfig: pkgs:
+      pkgs.callPackage "${pkgs.path}/nixos/lib/make-ext4-fs.nix" {
+        storePaths = [nixosConfig.config.system.build.toplevel];
+        compressImage = false;
+        volumeLabel = "nixos";
+        populateImageCommands = ''
+          mkdir -p ./files/nix/var/nix/profiles
+          ln -s ${nixosConfig.config.system.build.toplevel} ./files/nix/var/nix/profiles/system-1-link
+          ln -s system-1-link ./files/nix/var/nix/profiles/system
+
+          # Android bootloader appends init=/init, so create the symlink it expects
+          ln -s /nix/var/nix/profiles/system/init ./files/init
+        '';
+      };
+  in
+    flake-utils.lib.eachSystem ["aarch64-linux"] (system: let
+      pkgs = import nixpkgs {
+        inherit system;
+        config.allowUnfree = true;
+      };
+
+      nixosConfigurations = {
+        minimal = nixpkgs.lib.nixosSystem {
+          inherit system;
+          modules = [./hosts/minimal];
+          inherit pkgs;
+        };
+      };
+    in {
+      packages = nixpkgs.lib.foldlAttrs
+        (acc: name: nixosConfig:
+          acc // {
+            "boot-image-${name}" = mkBootImage nixosConfig pkgs;
+            "rootfs-image-${name}" = mkRootfsImage nixosConfig pkgs;
+          })
+        {}
+        nixosConfigurations;
+    })
+    // {
+      lib = {
+        inherit mkBootImage mkRootfsImage;
+      };
+
+      nixosModules = {
+        minimal = {
+          imports = [
+            ./modules/hardware.nix
+            ./modules/modem.nix
+            ./modules/bootmac.nix
+          ];
+        };
+        default = {
+          imports = [
+            ./modules/hardware.nix
+            ./modules/modem.nix
+            ./modules/bootmac.nix
+          ];
+        };
+      };
+
+      overlays = {
+        fairphone-fp6 = import ./overlays/fairphone-fp6;
+        default = import ./overlays/fairphone-fp6;
+      };
+    };
+}

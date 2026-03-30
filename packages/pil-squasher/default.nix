@@ -1,0 +1,25 @@
+{
+  lib,
+  stdenv,
+  fetchFromGitHub,
+}:
+stdenv.mkDerivation {
+  pname = "pil-squasher";
+  version = "3c9f8b8756ba6e4dbf9958570fd4c9aea7a70cf4";
+
+  src = fetchFromGitHub {
+    owner = "linux-msm";
+    repo = "pil-squasher";
+    rev = "3c9f8b8756ba6e4dbf9958570fd4c9aea7a70cf4";
+    hash = "sha256-MEW85w3RQhY3tPaWtH7OO22VKZrjwYUWBWnF3IF4YC0=";
+  };
+
+  meta = {
+    description = "Qualcomm firmware squasher (mdt -> mbn)";
+    homepage = "https://github.com/linux-msm/pil-squasher";
+    license = lib.licenses.bsd3;
+    platforms = lib.platforms.linux;
+  };
+
+  makeFlags = ["prefix=$(out)"];
+}
