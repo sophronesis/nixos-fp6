@@ -4,9 +4,7 @@
   pkgs,
   ...
 }: {
-  imports = [
-    ./resize-rootfs.nix
-  ];
+  imports = [];
 
   config = {
     nixpkgs.overlays = [
@@ -39,7 +37,6 @@
         # pmOS kernel only has CONFIG_RD_GZIP=y
         compressor = "gzip";
 
-        # from pmaports device-fairphone-fp6/modules-initfs
         availableKernelModules = [
           "spi-geni-qcom"
         ];
@@ -51,18 +48,6 @@
       # no bootloader - we use Android boot.img format
       loader.grub.enable = false;
 
-      # first-boot nix store registration
-      postBootCommands = ''
-        if [ -f /nix-path-registration ]; then
-          set -euo pipefail
-          set -x
-          ${config.nix.package.out}/bin/nix-store --load-db < /nix-path-registration
-          touch /etc/NIXOS
-          ${config.nix.package.out}/bin/nix-env -p /nix/var/nix/profiles/system --set /run/current-system
-          rm -f /nix-path-registration
-        fi
-      '';
-
       kernelParams = lib.mkAfter [
         "loglevel=4"
         "console=ttyMSM0,115200"
@@ -70,6 +55,7 @@
       ];
     };
 
+    # SD card rootfs
     fileSystems."/" = {
       device = "/dev/disk/by-label/nixos";
       fsType = "ext4";

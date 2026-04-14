@@ -1,4 +1,4 @@
-{
+{pkgs, ...}: {
   imports = [
     ../../modules/hardware.nix
     ../../modules/modem.nix
@@ -12,11 +12,19 @@
 
   nix.settings.experimental-features = ["nix-command" "flakes"];
 
-  # SSH over USB networking
   services.openssh = {
     enable = true;
     settings.PermitRootLogin = "yes";
   };
+
+  services.tailscale.enable = true;
+
+  environment.systemPackages = with pkgs; [
+    iw
+    tailscale
+    htop
+    vim
+  ];
 
   users = {
     mutableUsers = true;

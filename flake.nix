@@ -74,14 +74,23 @@
           modules = [./hosts/minimal];
           inherit pkgs;
         };
+        qemu = nixpkgs.lib.nixosSystem {
+          inherit system;
+          modules = [./hosts/qemu];
+          inherit pkgs;
+        };
       };
     in {
       packages = nixpkgs.lib.foldlAttrs
         (acc: name: nixosConfig:
-          acc // {
+          acc
+          // {
             "boot-image-${name}" = mkBootImage nixosConfig pkgs;
             "rootfs-image-${name}" = mkRootfsImage nixosConfig pkgs;
-          })
+          }
+          // (nixpkgs.lib.optionalAttrs (name == "qemu") {
+            "vm-${name}" = nixosConfig.config.system.build.vm;
+          }))
         {}
         nixosConfigurations;
     })
