@@ -31,7 +31,7 @@
   };
 
   services.tailscale.enable = true;
-  services.logind.killUserProcesses = true;
+  services.logind.settings.Login.KillUserProcesses = true;
   systemd.settings.Manager.DefaultTimeoutStopSec = "15s";
 
   environment.systemPackages = with pkgs; [
@@ -50,6 +50,7 @@
     curl
     tmux
     git
+    python3
   ];
 
   # WiFi fixes for ath11k WCN6750

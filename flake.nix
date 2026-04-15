@@ -11,7 +11,7 @@
     flake-utils,
     ...
   }: let
-    # Build Android boot.img from NixOS config (header v4 for FP6)
+    # Build Android boot.img from NixOS config
     mkBootImage = nixosConfig: pkgs:
       pkgs.runCommand "boot.img" {
         nativeBuildInputs = with pkgs; [android-tools];
@@ -23,18 +23,26 @@
         kernelParams="${builtins.toString nixosConfig.config.boot.kernelParams}"
         cmdline="$kernelParams init=$initPath"
 
-        # Concatenate kernel with DTB
+        # Concatenate kernel with DTB (bootloader expects single file)
         cat "$kernelPath/Image.gz" "$kernelPath/dtbs/qcom/milos-fairphone-fp6.dtb" > Image-with-dtb.gz
 
-        # Build Android boot image - header v4 required by FP6 bootloader
+        # Build Android boot image
+        # header_version 2 works on FP6 with correct os_version
+        # os_version must match device firmware to pass anti-rollback
         mkbootimg \
-          --header_version 4 \
+          --header_version 2 \
           --kernel Image-with-dtb.gz \
           --ramdisk "$initrdPath" \
           --cmdline "$cmdline" \
+          --base 0x00000000 \
+          --kernel_offset 0x00008000 \
+          --ramdisk_offset 0x01000000 \
+          --dtb_offset 0x01f00000 \
+          --tags_offset 0x00000100 \
+          --pagesize 4096 \
           --os_version 15.0.0 \
           --os_patch_level 2026-02 \
-          --pagesize 4096 \
+          --dtb "$kernelPath/dtbs/qcom/milos-fairphone-fp6.dtb" \
           -o "$out"
 
         echo "Boot image created: $(stat -c%s "$out") bytes"
