@@ -52,6 +52,7 @@
         "loglevel=4"
         "console=ttyMSM0,115200"
         "console=tty1"
+        "systemd.watchdog-device=/dev/watchdog"
       ];
     };
 

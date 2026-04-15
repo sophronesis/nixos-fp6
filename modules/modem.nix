@@ -111,6 +111,7 @@ in {
           ExecStart = "${pkgs.rmtfs}/bin/rmtfs -r -P -s${lib.optionalString cfg.verbose " -v"}";
           Restart = "always";
           RestartSec = "1";
+          TimeoutStopSec = "10";
         };
       };
 
