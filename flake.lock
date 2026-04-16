@@ -34,10 +34,26 @@
         "type": "github"
       }
     },
+    "nixpkgs-gnome-mobile": {
+      "locked": {
+        "lastModified": 1771887417,
+        "narHash": "sha256-tE6poOHn9lZ+NdqOKrgcA/q5UPuDSgznatRfV2UUPHc=",
+        "owner": "chuangzhu",
+        "repo": "nixpkgs-gnome-mobile",
+        "rev": "45bf1c0c3f925958bf1311ea387238c2be6fd7b7",
+        "type": "github"
+      },
+      "original": {
+        "owner": "chuangzhu",
+        "repo": "nixpkgs-gnome-mobile",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
         "flake-utils": "flake-utils",
-        "nixpkgs": "nixpkgs"
+        "nixpkgs": "nixpkgs",
+        "nixpkgs-gnome-mobile": "nixpkgs-gnome-mobile"
       }
     },
     "systems": {

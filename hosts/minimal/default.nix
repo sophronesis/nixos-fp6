@@ -17,6 +17,8 @@
         country=DE
       '';
     };
+    # gnome enables NetworkManager by default - we keep wpa_supplicant
+    networkmanager.enable = false;
   };
 
   nix.settings = {
@@ -176,12 +178,31 @@
       sph = {
         isNormalUser = true;
         initialPassword = "changeme";
-        extraGroups = ["wheel" "networkmanager"];
+        extraGroups = ["wheel" "networkmanager" "video" "audio" "input"];
         openssh.authorizedKeys.keys = [
           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIF9kIDv3xlBRkk8nD0i+1y/z6nYbmD/jw9LgKPCvYj1 sph@sphFW16Nixos"
         ];
       };
     };
+  };
+
+  # GNOME mobile desktop
+  hardware.graphics.enable = true;
+  security.rtkit.enable = true;
+  services.pipewire = {
+    enable = true;
+    alsa.enable = true;
+    pulse.enable = true;
+  };
+
+  services.displayManager.autoLogin = {
+    enable = true;
+    user = "sph";
+  };
+
+  i18n.inputMethod = {
+    enable = true;
+    type = "ibus";
   };
 
   system.stateVersion = "25.11";
