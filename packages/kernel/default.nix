@@ -37,8 +37,6 @@
         -e 's/# CONFIG_USB_G_SERIAL is not set/CONFIG_USB_G_SERIAL=m/' \
         -e 's/# CONFIG_USB_ETH is not set/CONFIG_USB_ETH=m/' \
         -e 's/# CONFIG_USB_ETH_RNDIS is not set/CONFIG_USB_ETH_RNDIS=y/' \
-        -e 's/# CONFIG_NVMEM_REBOOT_MODE is not set/CONFIG_NVMEM_REBOOT_MODE=y/' \
-        -e 's/# CONFIG_NVMEM_SPMI_SDAM is not set/CONFIG_NVMEM_SPMI_SDAM=y/' \
         -e 's/# CONFIG_ANDROID_BINDERFS is not set/CONFIG_ANDROID_BINDERFS=y/' \
         -e 's/# CONFIG_NETFILTER_XT_MATCH_PKTTYPE is not set/CONFIG_NETFILTER_XT_MATCH_PKTTYPE=m/' \
         -e 's/# CONFIG_NETFILTER_XT_MATCH_LIMIT is not set/CONFIG_NETFILTER_XT_MATCH_LIMIT=m/' \

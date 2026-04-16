@@ -113,8 +113,40 @@
       if ip link show usb0 >/dev/null 2>&1; then
         ip addr add 172.16.42.1/24 dev usb0
         ip link set usb0 up
-        ip route add default via 172.16.42.2
+        # metric 5000 - wifi (3003) wins when available
+        ip route add default via 172.16.42.2 metric 5000
       fi
+    '';
+  };
+
+  # WiFi watchdog - restart wpa_supplicant when wifi stops forwarding packets
+  systemd.services.wifi-watchdog = {
+    description = "WiFi watchdog (workaround for ath11k WCN6750 intermittent failures)";
+    wantedBy = ["multi-user.target"];
+    after = ["wpa_supplicant.service"];
+    path = with pkgs; [iputils systemd iproute2];
+    serviceConfig = {
+      Restart = "always";
+      RestartSec = "10";
+    };
+    script = ''
+      sleep 60  # let boot finish
+      FAILS=0
+      while true; do
+        if ping -c 1 -W 3 -I wlan0 192.168.2.1 >/dev/null 2>&1; then
+          FAILS=0
+        else
+          FAILS=$((FAILS + 1))
+          echo "wifi ping failed ($FAILS/3)"
+          if [ "$FAILS" -ge 3 ]; then
+            echo "restarting wpa_supplicant + dhcpcd"
+            systemctl restart wpa_supplicant dhcpcd
+            sleep 10
+            FAILS=0
+          fi
+        fi
+        sleep 30
+      done
     '';
   };
 
