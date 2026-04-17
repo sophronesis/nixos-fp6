@@ -17,7 +17,6 @@
         country=DE
       '';
     };
-    # gnome enables NetworkManager by default - we keep wpa_supplicant
     networkmanager.enable = false;
   };
 
@@ -53,6 +52,11 @@
     tmux
     git
     python3
+    # wayland compositors for display testing
+    weston
+    cage
+    foot
+    alacritty
   ];
 
   # WiFi fixes for ath11k WCN6750
@@ -186,38 +190,40 @@
     };
   };
 
-  # GNOME mobile desktop
+  # graphics + software rendering (mesa doesn't support this adreno chip yet)
   hardware.graphics.enable = true;
   security.rtkit.enable = true;
 
-  # mesa freedreno doesn't support our adreno chip_id yet - force llvmpipe software rendering
-  environment.sessionVariables = {
-    LIBGL_ALWAYS_SOFTWARE = "1";
-    GALLIUM_DRIVER = "llvmpipe";
-    MESA_LOADER_DRIVER_OVERRIDE = "llvmpipe";
-    WLR_RENDERER = "pixman";
-    GSK_RENDERER = "cairo";
-  };
-
-  # also set as kernel parameter so it applies to gdm/early
+  # mesa LLVM JIT SIGILLs on this adreno (mesa #13314) - use softpipe like pmOS does
   environment.variables = {
     LIBGL_ALWAYS_SOFTWARE = "1";
-    MESA_LOADER_DRIVER_OVERRIDE = "llvmpipe";
+    MESA_LOADER_DRIVER_OVERRIDE = "softpipe";
+    GALLIUM_DRIVER = "softpipe";
+    WLR_RENDERER = "pixman";
+    WLR_NO_HARDWARE_CURSORS = "1";
   };
+
   services.pipewire = {
     enable = true;
     alsa.enable = true;
     pulse.enable = true;
   };
 
-  services.displayManager.autoLogin = {
+  # wayland compositors: hyprland, cage, weston available
+  programs.hyprland = {
     enable = true;
-    user = "sph";
+    xwayland.enable = true;
   };
 
-  i18n.inputMethod = {
+  # greetd with autologin sph, start cage running foot as first test
+  services.greetd = {
     enable = true;
-    type = "ibus";
+    settings = {
+      default_session = {
+        command = "${pkgs.cage}/bin/cage -s -- ${pkgs.foot}/bin/foot";
+        user = "sph";
+      };
+    };
   };
 
   system.stateVersion = "25.11";

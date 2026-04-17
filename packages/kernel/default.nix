@@ -8,12 +8,13 @@
   ...
 }: let
   # Kernel source from milos-mainline repository (SM7635 SoC support)
-  # v6.19.10-milos adds MDSS/DPU/DSI nodes + NT37705 panel driver for FP6 display
+  # v6.19.0-milos uses simplefb (bootloader-lit panel) - v6.19.10 breaks display
+  # because FP6 DTS has only dummy-panel and no panel driver matches boe,bj631jhm
   kernelSrc = fetchFromGitHub {
     owner = "milos-mainline";
     repo = "linux";
-    rev = "v6.19.10-milos";
-    hash = "sha256-pMqblSf0lqpqasjcMzWCGNSB1IvNI8t6PFGbOCe1AJg=";
+    rev = "v6.19.0-milos";
+    hash = "sha256-HJ4rb9T3gUeZNhDZyzzJKQl7Fa52aVCsg3KVkwgF8+c=";
   };
 
   # PostmarketOS pmaports for kernel config
@@ -45,9 +46,6 @@
         -e 's/# CONFIG_NETFILTER_XT_MATCH_STATE is not set/CONFIG_NETFILTER_XT_MATCH_STATE=m/' \
         -e 's/# CONFIG_NETFILTER_XT_TARGET_LOG is not set/CONFIG_NETFILTER_XT_TARGET_LOG=m/' \
         $src > config
-
-      # Configs not present in base pmOS config (added in newer kernels)
-      printf '%s\n' 'CONFIG_DRM_PANEL_NOVATEK_NT37705=y' >> config
     '';
 
     installPhase = ''

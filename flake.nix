@@ -4,13 +4,11 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     flake-utils.url = "github:numtide/flake-utils";
-    nixpkgs-gnome-mobile.url = "github:chuangzhu/nixpkgs-gnome-mobile";
   };
 
   outputs = {
     nixpkgs,
     flake-utils,
-    nixpkgs-gnome-mobile,
     ...
   }: let
     # Build Android boot.img from NixOS config
@@ -75,10 +73,7 @@
       nixosConfigurations = {
         minimal = nixpkgs.lib.nixosSystem {
           inherit system;
-          modules = [
-            ./hosts/minimal
-            nixpkgs-gnome-mobile.nixosModules.gnome-mobile
-          ];
+          modules = [./hosts/minimal];
           inherit pkgs;
         };
         qemu = nixpkgs.lib.nixosSystem {
@@ -110,10 +105,7 @@
       in {
         minimal = nixpkgs.lib.nixosSystem {
           system = "aarch64-linux";
-          modules = [
-            ./hosts/minimal
-            nixpkgs-gnome-mobile.nixosModules.gnome-mobile
-          ];
+          modules = [./hosts/minimal];
           inherit pkgs;
         };
         qemu = nixpkgs.lib.nixosSystem {
