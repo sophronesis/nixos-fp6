@@ -189,6 +189,21 @@
   # GNOME mobile desktop
   hardware.graphics.enable = true;
   security.rtkit.enable = true;
+
+  # mesa freedreno doesn't support our adreno chip_id yet - force llvmpipe software rendering
+  environment.sessionVariables = {
+    LIBGL_ALWAYS_SOFTWARE = "1";
+    GALLIUM_DRIVER = "llvmpipe";
+    MESA_LOADER_DRIVER_OVERRIDE = "llvmpipe";
+    WLR_RENDERER = "pixman";
+    GSK_RENDERER = "cairo";
+  };
+
+  # also set as kernel parameter so it applies to gdm/early
+  environment.variables = {
+    LIBGL_ALWAYS_SOFTWARE = "1";
+    MESA_LOADER_DRIVER_OVERRIDE = "llvmpipe";
+  };
   services.pipewire = {
     enable = true;
     alsa.enable = true;
