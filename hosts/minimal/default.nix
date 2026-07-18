@@ -1,8 +1,10 @@
 {pkgs, ...}: {
   imports = [
     ../../modules/hardware.nix
-    # modem disabled - rmtfs enters D-state and blocks shutdown
-    # ../../modules/modem.nix
+    # modem: re-enabled 2026-07-18 for testing. KNOWN ISSUE on v6.19 kernel:
+    # rmtfs/ipa teardown wedges in D-state at shutdown -> hard reset needed.
+    # revisit after v7.1.2-milos kernel lands.
+    ../../modules/modem.nix
     ../../modules/bootmac.nix
   ];
 
@@ -12,12 +14,25 @@
     # use wpa_supplicant instead of iwd - more stable with ath11k
     wireless = {
       enable = true;
-      networks."REDACTED_SSID".psk = "REDACTED_WIFI_PSK";
+      # prefer 5GHz (2026-07-18: phone only knew the 2.4GHz SSID, every
+      # transfer crawled at ~8MB/s); same psk on both bands
+      networks."REDACTED_SSID-5G" = {
+        psk = "REDACTED_WIFI_PSK";
+        priority = 10;
+      };
+      networks."REDACTED_SSID" = {
+        psk = "REDACTED_WIFI_PSK";
+        priority = 5;
+      };
       extraConfig = ''
         country=DE
       '';
     };
     networkmanager.enable = false;
+
+    # rmnet is not ethernet - dhcpcd's bpf/arp spam on it is pure noise;
+    # cellular data gets configured via qmi (wds), not DHCP
+    dhcpcd.denyInterfaces = ["rmnet*"];
   };
 
   nix.settings = {
@@ -34,6 +49,11 @@
   services.tailscale.enable = true;
   services.logind.settings.Login.KillUserProcesses = true;
   systemd.settings.Manager.DefaultTimeoutStopSec = "15s";
+
+  # modem/ipa wedges leave D-state kworkers that hang shutdown forever
+  # (dwc3/ep1in console spam, needs 15s power-button hold). arm the SoC
+  # watchdog during shutdown so a hung reboot self-resets in 2min instead.
+  systemd.watchdog.rebootTime = "2min";
 
   environment.systemPackages = with pkgs; [
     iw
@@ -57,6 +77,10 @@
     cage
     foot
     alacritty
+    fastfetch
+    chafa
+    feh
+    imv
   ];
 
   # WiFi fixes for ath11k WCN6750
@@ -139,6 +163,9 @@
       sleep 60  # let boot finish
       FAILS=0
       while true; do
+        # powersave sneaks back on after (re)association and costs ~570ms avg
+        # latency (measured 2026-07-18); keep forcing it off
+        iw dev wlan0 set power_save off 2>/dev/null || true
         if ping -c 1 -W 3 -I wlan0 192.168.2.1 >/dev/null 2>&1; then
           FAILS=0
         else
@@ -194,6 +221,12 @@
   hardware.graphics.enable = true;
   security.rtkit.enable = true;
 
+  # bluetooth (WCN6755; fw qca/msbtfw12.mbn ships via firmware-fairphone-fp6)
+  hardware.bluetooth = {
+    enable = true;
+    powerOnBoot = true;
+  };
+
   # mesa LLVM JIT SIGILLs on this adreno (mesa #13314) - use softpipe like pmOS does
   environment.variables = {
     LIBGL_ALWAYS_SOFTWARE = "1";
@@ -209,22 +242,55 @@
     pulse.enable = true;
   };
 
-  # wayland compositors: hyprland, cage, weston available
-  programs.hyprland = {
+  # wayland compositors
+  programs.sway = {
     enable = true;
-    xwayland.enable = true;
+    wrapperFeatures.gtk = true;
+    extraPackages = with pkgs; [swaybg swaylock swayidle waybar];
   };
 
-  # greetd with autologin sph, start cage running foot as first test
+  # greetd with autologin sph, start sway
   services.greetd = {
     enable = true;
     settings = {
       default_session = {
-        command = "${pkgs.cage}/bin/cage -s -- ${pkgs.foot}/bin/foot";
+        command = "${pkgs.sway}/bin/sway";
         user = "sph";
       };
     };
   };
+
+  # minimal sway config at /etc/sway/config - floating windows, drag-to-move
+  environment.etc."sway/config".text = ''
+    set $mod Mod4
+    set $term ${pkgs.foot}/bin/foot
+
+    output * bg #1e3050 solid_color
+
+    # make all new windows floating (not tiling)
+    for_window [class=".*"] floating enable
+    for_window [app_id=".*"] floating enable
+
+    # default floating window size
+    for_window [floating] resize set width 800 height 1000
+
+    exec $term
+
+    bindsym $mod+Return exec $term
+    bindsym $mod+q kill
+    bindsym $mod+Shift+e exit
+    bindsym $mod+f fullscreen
+    bindsym $mod+Shift+space floating toggle
+
+    # mouse drag: mod+LMB move, mod+RMB resize (handled by floating_modifier)
+    floating_modifier $mod normal
+
+    input type:keyboard {
+      xkb_layout us
+    }
+
+    font pango:monospace 12
+  '';
 
   system.stateVersion = "25.11";
 }
