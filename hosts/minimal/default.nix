@@ -1,4 +1,9 @@
-{pkgs, ...}: {
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}: {
   imports = [
     ../../modules/hardware.nix
     # modem: re-enabled 2026-07-18 for testing. KNOWN ISSUE on v6.19 kernel:
@@ -46,6 +51,12 @@
     settings.PermitRootLogin = "yes";
   };
 
+  # SIM PIN as an age secret (encrypted to the phone's ssh host key +
+  # sph's key; see secrets/secrets.nix) - decrypted to /run/agenix at
+  # activation, consumed by the sim-pin-unlock service
+  age.secrets.sim-pin.file = ../../secrets/sim-pin.age;
+  nixos-fairphone-fp6.modem.pinFile = config.age.secrets.sim-pin.path;
+
   services.tailscale.enable = true;
   services.logind.settings.Login.KillUserProcesses = true;
   systemd.settings.Manager.DefaultTimeoutStopSec = "15s";
@@ -81,6 +92,9 @@
     chafa
     feh
     imv
+    qbootctl
+    wvkbd
+    btop
   ];
 
   # WiFi fixes for ath11k WCN6750
@@ -147,6 +161,32 @@
         ip route add default via 172.16.42.2 metric 5000
       fi
     '';
+  };
+
+  # ath11k stalls sometimes take /dev/rfkill down with them; the stock unit's
+  # BindPaths=/dev/rfkill then hard-fails namespace setup on every restart
+  # (observed 2026-07-18: status=226/NAMESPACE) and wifi stays dead forever.
+  # Same list as upstream, rfkill made optional via the "-" prefix.
+  systemd.services.wpa_supplicant.serviceConfig.BindPaths = lib.mkForce [
+    "/etc/wpa_supplicant"
+    "/run/wpa_supplicant"
+    "/proc/sys/net"
+    "-/dev/rfkill"
+    "/run/dbus"
+  ];
+
+  # mark the current A/B slot successful once boot completes - without this
+  # the bootloader burns a retry every boot and eventually flips slots
+  # (= surprise android). also gives us `qbootctl` for cable-free slot hops.
+  systemd.services.qbootctl-mark-successful = {
+    description = "Mark current A/B slot as successfully booted";
+    wantedBy = ["multi-user.target"];
+    after = ["multi-user.target"];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      ExecStart = "${pkgs.qbootctl}/bin/qbootctl -m";
+    };
   };
 
   # WiFi watchdog - restart wpa_supplicant when wifi stops forwarding packets
@@ -286,7 +326,17 @@
     # default floating window size
     for_window [floating] resize set width 800 height 1000
 
-    exec $term
+    # only the startup terminal opens fullscreen (distinct app-id);
+    # foot windows opened later behave like normal floating windows
+    for_window [app_id="foot-startup"] fullscreen enable
+
+    exec $term --app-id=foot-startup
+
+    # on-screen keyboard: starts hidden, toggle with 3-finger swipe up
+    # or the volume-up key (speakers are dead upstream anyway)
+    exec ${pkgs.wvkbd}/bin/wvkbd-mobintl -L 280 --hidden
+    bindgesture swipe:3:up exec pkill -SIGRTMIN wvkbd-mobintl
+    bindsym XF86AudioRaiseVolume exec pkill -SIGRTMIN wvkbd-mobintl
 
     bindsym $mod+Return exec $term
     bindsym $mod+q kill

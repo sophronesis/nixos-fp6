@@ -39,6 +39,17 @@ in {
       '';
     };
 
+    pinFile = lib.mkOption {
+      type = lib.types.nullOr lib.types.path;
+      default = null;
+      description = ''
+        Path to a file containing the SIM PIN1 (e.g. an agenix secret at
+        /run/agenix/sim-pin). When set, the PIN is verified automatically
+        after UIM provisioning - but only while at least 2 retries remain,
+        so a wrong PIN can never PUK-lock the card.
+      '';
+    };
+
     quickSuspendResume = lib.mkOption {
       type = lib.types.bool;
       default = true;
@@ -215,6 +226,49 @@ in {
           # unit instead of hanging nixos-rebuild switch activation forever
           TimeoutStartSec = "90s";
         };
+      };
+    };
+
+    # Automatic SIM PIN1 unlock from a secret file (agenix). Runs after
+    # UIM provisioning and before ModemManager so MM meets an unlocked SIM.
+    # (separate path-syntax definition: merging `// optionalAttrs` into the
+    # literal above breaks the parser's attrpath merging with
+    # systemd.services.ModemManager - "attribute already defined")
+    systemd.services.sim-pin-unlock = lib.mkIf (cfg.pinFile != null) {
+        description = "Unlock SIM PIN1 from secret";
+        before = ["ModemManager.service"];
+        after = ["msm-modem-uim-selection.service"];
+        requires = ["msm-modem-uim-selection.service"];
+        wantedBy = ["ModemManager.service"];
+        path = with pkgs; [libqmi gnugrep coreutils];
+        script = ''
+          QMI="qmicli --silent -pd qrtr://0"
+          for i in $(seq 1 30); do
+            STATUS=$($QMI --uim-get-card-status 2>/dev/null) || { sleep 2; continue; }
+            if printf '%s' "$STATUS" | grep -q "enabled-verified"; then
+              echo "SIM already unlocked"; exit 0
+            fi
+            if printf '%s' "$STATUS" | grep -q "pin1-or-upin-pin-required"; then
+              RETRIES=$(printf '%s' "$STATUS" | grep "PIN1 retries" | grep -oE "[0-9]+" | head -1)
+              if [ "''${RETRIES:-0}" -ge 2 ]; then
+                if $QMI --uim-verify-pin=PIN1,"$(cat ${cfg.pinFile})"; then
+                  echo "SIM PIN verified"; exit 0
+                fi
+                echo "PIN verify FAILED - not retrying (protecting remaining retries)"
+                exit 1
+              fi
+              echo "refusing to try: only ''${RETRIES:-0} PIN retries left, fix manually"
+              exit 1
+            fi
+            sleep 2
+          done
+          echo "SIM never reached a decodable PIN state"
+          exit 1
+        '';
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        TimeoutStartSec = "120s";
       };
     };
   };

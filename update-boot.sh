@@ -7,7 +7,12 @@ set -euo pipefail
 # Usage: sudo ./update-boot.sh
 
 FLAKE_DIR="$(cd "$(dirname "$0")" && pwd)"
-BOOT_PART="/dev/disk/by-partlabel/boot_b"
+# flash the slot we booted from (NixOS moved to slot a after the android 16
+# OTA claimed slot b, 2026-07-18 - never hardcode the slot again)
+SLOT=$(sed -nE 's/.*androidboot.slot_suffix=_([ab]).*/\1/p' /proc/cmdline)
+[ -z "$SLOT" ] && echo "ERROR: cannot determine current slot" && exit 1
+BOOT_PART="/dev/disk/by-partlabel/boot_$SLOT"
+echo "current slot: $SLOT -> $BOOT_PART"
 
 if [ "$(id -u)" != "0" ]; then
     echo "run as root"
