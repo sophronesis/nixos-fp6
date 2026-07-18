@@ -72,6 +72,12 @@ stdenv.mkDerivation {
     mkdir -p "$out/lib/firmware/qca"
     install -Dm644 -t "$out/lib/firmware/qca/" msbtfw12.mbn msnv12.bin
 
+    # NOTE: factory EPH86XX_fw.bin (kept next to this file) is deliberately
+    # NOT installed - the eswin driver's SPI fw-update path chokes on it
+    # ("length greater than buffer size", fails -12, error storm at boot).
+    # The controller runs its factory-flashed fw fine; the quiet "load
+    # failed -2" probe message is the better tradeoff. 2026-07-18
+
     runHook postInstall
   '';
 }

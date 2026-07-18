@@ -8,13 +8,15 @@
   ...
 }: let
   # Kernel source from milos-mainline repository (SM7635 SoC support)
-  # v6.19.0-milos uses simplefb (bootloader-lit panel) - v6.19.10 breaks display
-  # because FP6 DTS has only dummy-panel and no panel driver matches boe,bj631jhm
+  # v7.1.2-milos: FP6 DTS now wires the full display + GPU stack (mdss/dsi0 +
+  # panel "boe,bj631jhm-t71-d900" handled by the NT37705 driver, adreno 810 +
+  # gmu + zap firmware-name at qcom/milos/fairphone/fp6/gen80300_zap.mbn).
+  # history: v6.19.0 = simplefb only; v6.19.10 = dummy-panel, display broke.
   kernelSrc = fetchFromGitHub {
     owner = "milos-mainline";
     repo = "linux";
-    rev = "v6.19.0-milos";
-    hash = "sha256-HJ4rb9T3gUeZNhDZyzzJKQl7Fa52aVCsg3KVkwgF8+c=";
+    rev = "v7.1.2-milos";
+    hash = "sha256-AJwEmRcRjxn6r+xDMBTzptjTwZ/+q/JiX3D7gg2x3nM=";
   };
 
   # PostmarketOS pmaports for kernel config
@@ -46,6 +48,14 @@
         -e 's/# CONFIG_NETFILTER_XT_MATCH_STATE is not set/CONFIG_NETFILTER_XT_MATCH_STATE=m/' \
         -e 's/# CONFIG_NETFILTER_XT_TARGET_LOG is not set/CONFIG_NETFILTER_XT_TARGET_LOG=m/' \
         $src > config
+
+      # symbols that do not exist in the pmOS 6.19 base config (new in 7.x) -
+      # sed can't flip a missing line, so append; olddefconfig keeps explicit
+      # values and fills every other new symbol with its default
+      cat >> config <<'EOF'
+CONFIG_DRM_PANEL_NOVATEK_NT37705=y
+CONFIG_BACKLIGHT_CLASS_DEVICE=y
+EOF
     '';
 
     installPhase = ''

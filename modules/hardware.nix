@@ -3,7 +3,21 @@
   lib,
   pkgs,
   ...
-}: {
+}: let
+  # GPU microcode staged as a standalone cpio, prepended to the initrd.
+  # DRM_MSM is built-in and requests these at ~t=1s, long before
+  # /run/current-system/firmware exists; boot.initrd.extraFiles can't do
+  # this on the scripted stage-1 (lib is a store symlink -> mkdir EPERM).
+  gpuFwInitrd = pkgs.runCommand "gpu-fw-initrd-cpio" {
+    nativeBuildInputs = [pkgs.cpio];
+  } ''
+    mkdir -p root/lib/firmware/qcom/milos/fairphone/fp6
+    cp ${pkgs.firmware-fairphone-fp6}/lib/firmware/qcom/gen80300_sqe.fw root/lib/firmware/qcom/
+    cp ${pkgs.firmware-fairphone-fp6}/lib/firmware/qcom/gen80300_gmu.bin root/lib/firmware/qcom/
+    cp ${pkgs.firmware-fairphone-fp6}/lib/firmware/qcom/milos/fairphone/fp6/gen80300_zap.mbn root/lib/firmware/qcom/milos/fairphone/fp6/
+    (cd root && find . -print | cpio -o -H newc --quiet) > $out
+  '';
+in {
   imports = [];
 
   config = {
@@ -43,6 +57,9 @@
 
         includeDefaultModules = false;
         systemd.enable = false;
+
+        # see gpuFwInitrd above - GPU microcode available at t=1s
+        prepend = ["${gpuFwInitrd}"];
       };
 
       # no bootloader - we use Android boot.img format
