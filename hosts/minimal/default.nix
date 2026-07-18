@@ -162,17 +162,29 @@
     script = ''
       sleep 60  # let boot finish
       FAILS=0
+      RESTARTS=0
       while true; do
         # powersave sneaks back on after (re)association and costs ~570ms avg
         # latency (measured 2026-07-18); keep forcing it off
         iw dev wlan0 set power_save off 2>/dev/null || true
         if ping -c 1 -W 3 -I wlan0 192.168.2.1 >/dev/null 2>&1; then
           FAILS=0
+          RESTARTS=0
         else
           FAILS=$((FAILS + 1))
           echo "wifi ping failed ($FAILS/3)"
           if [ "$FAILS" -ge 3 ]; then
-            echo "restarting wpa_supplicant + dhcpcd"
+            RESTARTS=$((RESTARTS + 1))
+            if [ "$RESTARTS" -ge 2 ]; then
+              # 2026-07-18: the ath11k stall survives wpa restarts - only an
+              # interface bounce clears it (10min outage fixed in seconds)
+              echo "escalating: interface bounce + wpa restart ($RESTARTS)"
+              ip link set wlan0 down
+              sleep 2
+              ip link set wlan0 up
+            else
+              echo "restarting wpa_supplicant + dhcpcd ($RESTARTS)"
+            fi
             systemctl restart wpa_supplicant dhcpcd
             sleep 10
             FAILS=0
