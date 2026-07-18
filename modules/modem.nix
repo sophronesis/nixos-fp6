@@ -68,7 +68,10 @@ in {
 
     # Override ModemManager service to optionally add --test-quick-suspend-resume flag for better
     # power management. This is recommended for Qualcomm devices by PostmarketOS.
+    # Also anchor it to boot: without NetworkManager nothing dbus-activates MM,
+    # so the whole uim-selection chain never runs (observed 2026-07-18).
     systemd.services.ModemManager = {
+      wantedBy = ["multi-user.target"];
       serviceConfig.ExecStart = lib.mkForce [
         "" # Clear the default ExecStart.
         "${pkgs.modemmanager}/sbin/ModemManager${lib.optionalString cfg.quickSuspendResume " --test-quick-suspend-resume"}"
@@ -76,6 +79,46 @@ in {
     };
 
     systemd.services = {
+      # Start the modem remoteproc AFTER the userspace helpers are up.
+      # The rproc does not auto-boot on this kernel, and booting it without
+      # rmtfs (EFS access) crashes it ~30s in - then the recovery worker
+      # wedges in D-state (ipa_cmd_pipeline_clear_wait) until hard reset.
+      modem-rproc-start = {
+        description = "Boot the Qualcomm modem remoteproc";
+        after = ["rmtfs.service" "pd-mapper.service" "tqftpserv.service"];
+        requires = ["rmtfs.service" "pd-mapper.service" "tqftpserv.service"];
+        wantedBy = ["multi-user.target"];
+        script = ''
+          for d in /sys/class/remoteproc/remoteproc*; do
+            if [ "$(cat "$d/name" 2>/dev/null)" = "modem" ]; then
+              state=$(cat "$d/state" 2>/dev/null)
+              [ "$state" = "running" ] && exit 0
+              if [ "$state" = "offline" ]; then
+                echo "starting modem rproc at $d"
+                # a wedged rproc blocks this write in D-state forever -
+                # background it and let the poll below + TimeoutStartSec bound us
+                sh -c "echo start > '$d/state'" &
+                for i in $(seq 1 20); do
+                  [ "$(cat "$d/state")" = "running" ] && exit 0
+                  sleep 1
+                done
+                echo "modem did not reach running in 20s (state: $(cat "$d/state"))"
+                exit 1
+              fi
+              echo "modem rproc in state '$state' - not touching"
+              exit 1
+            fi
+          done
+          echo "no modem remoteproc found"
+          exit 1
+        '';
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          TimeoutStartSec = "40s";
+        };
+      };
+
       # TFTP server over QRTR. Provides firmware files to the modem at runtime via the QRTR protocol.
       tqftpserv = {
         description = "TFTP server over QRTR";
@@ -121,8 +164,8 @@ in {
       msm-modem-uim-selection = {
         description = "Qualcomm modem SIM card slot selection";
         before = ["ModemManager.service"];
-        after = ["rmtfs.service" "pd-mapper.service" "tqftpserv.service"];
-        requires = ["rmtfs.service" "pd-mapper.service" "tqftpserv.service"];
+        after = ["modem-rproc-start.service" "rmtfs.service" "pd-mapper.service" "tqftpserv.service"];
+        requires = ["modem-rproc-start.service" "rmtfs.service" "pd-mapper.service" "tqftpserv.service"];
         wantedBy = ["ModemManager.service"];
         path = with pkgs; [libqmi gawk gnugrep coreutils];
 
@@ -168,6 +211,9 @@ in {
           RemainAfterExit = true;
           Restart = "on-failure";
           RestartSec = "5";
+          # bound the qmicli wait loop - an unreachable modem must fail the
+          # unit instead of hanging nixos-rebuild switch activation forever
+          TimeoutStartSec = "90s";
         };
       };
     };
