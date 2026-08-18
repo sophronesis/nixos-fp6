@@ -60,6 +60,9 @@
   age.secrets.sim-pin.file = ../../secrets/sim-pin.age;
   nixos-fairphone-fp6.modem.pinFile = config.age.secrets.sim-pin.path;
 
+  # comma: run anything via `, foo` with the prebuilt nix-index db
+  programs.nix-index-database.comma.enable = true;
+
   services.tailscale.enable = true;
   services.logind.settings.Login.KillUserProcesses = true;
   systemd.settings.Manager.DefaultTimeoutStopSec = "15s";

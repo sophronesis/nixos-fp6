@@ -8,6 +8,11 @@
     # (BRINGUP_PLAN.md track A). added 2026/08/18.
     nixpkgs-unstable.url = "github:NixOS/nixpkgs/nixos-unstable";
     flake-utils.url = "github:numtide/flake-utils";
+    # prebuilt nix-index db for comma (same setup as the laptop flake)
+    nix-index-database = {
+      url = "github:nix-community/nix-index-database";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     agenix = {
       url = "github:ryantm/agenix";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -19,6 +24,7 @@
     nixpkgs-unstable,
     flake-utils,
     agenix,
+    nix-index-database,
     ...
   }: let
     # Build Android boot.img from NixOS config
@@ -90,7 +96,7 @@
       nixosConfigurations = {
         minimal = nixpkgs.lib.nixosSystem {
           inherit system;
-          modules = [./hosts/minimal agenix.nixosModules.default];
+          modules = [./hosts/minimal agenix.nixosModules.default nix-index-database.nixosModules.nix-index];
           inherit pkgs;
           specialArgs = {inherit pkgs-unstable;};
         };
@@ -128,7 +134,7 @@
       in {
         minimal = nixpkgs.lib.nixosSystem {
           system = "aarch64-linux";
-          modules = [./hosts/minimal agenix.nixosModules.default];
+          modules = [./hosts/minimal agenix.nixosModules.default nix-index-database.nixosModules.nix-index];
           inherit pkgs;
           specialArgs = {inherit pkgs-unstable;};
         };
