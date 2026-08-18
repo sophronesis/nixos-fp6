@@ -309,6 +309,45 @@
     extraPackages = with pkgs; [swaybg swaylock swayidle waybar];
   };
 
+  # hyprland - the branch's namesake, finally possible since the a810 driver
+  # landed (2026-08-18, mesa 26.2 via pkgs-unstable). GL-or-die: no software
+  # fallback, so if it ever breaks, point greetd back at sway below.
+  programs.hyprland.enable = true;
+
+  # phone-tuned config; hyprland has no /etc fallback so greetd passes it
+  # via --config
+  environment.etc."hypr/hyprland.conf".text = ''
+    monitor = , preferred, auto, 2
+
+    cursor {
+      no_hardware_cursors = true
+    }
+
+    misc {
+      disable_hyprland_logo = true
+      vfr = true
+    }
+
+    # fresh driver: keep the GL load light until proven
+    decoration {
+      blur {
+        enabled = false
+      }
+    }
+
+    gestures {
+      workspace_swipe = true
+    }
+
+    exec-once = ${pkgs.foot}/bin/foot
+    exec-once = ${pkgs.wvkbd}/bin/wvkbd-mobintl -L 280 --hidden
+
+    # volume-up toggles the on-screen keyboard (speakers dead upstream anyway)
+    bind = , XF86AudioRaiseVolume, exec, pkill -SIGRTMIN wvkbd-mobintl
+    bind = SUPER, Q, exec, ${pkgs.foot}/bin/foot
+    bind = SUPER, C, killactive
+  '';
+
   # greetd must never give up: early-boot races (DRM/session not ready yet)
   # can kill the first sway attempts, and the default start-limit then leaves
   # the phone on a dead console until someone ssh/serials in (2026-08-18).
@@ -325,7 +364,8 @@
     enable = true;
     settings = {
       default_session = {
-        command = "${pkgs.sway}/bin/sway";
+        # hyprland since 2026-08-18; fallback: "${pkgs.sway}/bin/sway"
+        command = "${pkgs.hyprland}/bin/Hyprland --config /etc/hypr/hyprland.conf";
         user = "sph";
       };
     };
