@@ -19,28 +19,63 @@
   networking = {
     hostName = "fp6-nixos";
     nameservers = ["1.1.1.1" "8.8.8.8" "9.9.9.9"];
-    # use wpa_supplicant instead of iwd - more stable with ath11k
-    wireless = {
+    # NetworkManager since 2026-08-18 late night: plasma mobile's wifi and
+    # cellular UIs are NM frontends, and NM+MM also brings the gsm bearer up
+    # at boot by itself (retires the planned mmcli-enable oneshot).
+    # wpa_supplicant+dhcpcd served from april to this evening - RIP.
+    networkmanager = {
       enable = true;
-      # prefer 5GHz (2026-07-18: phone only knew the 2.4GHz SSID, every
-      # transfer crawled at ~8MB/s); same psk on both bands
-      networks."REDACTED_SSID-5G" = {
-        psk = "REDACTED_WIFI_PSK";
-        priority = 10;
+      # ath11k powersave costs ~570ms latency (measured 2026-07-18)
+      wifi.powersave = false;
+      # NEVER let NM touch the usb gadget: 172.16.42.1 + the laptop cable is
+      # the debugging lifeline and is configured by the usb-gadget service
+      unmanaged = ["usb0" "rmnet*"];
+      ensureProfiles.profiles = {
+        wlan-5g = {
+          connection = {
+            id = "REDACTED_SSID-5G";
+            type = "wifi";
+            autoconnect = true;
+            autoconnect-priority = 10;
+          };
+          wifi.ssid = "REDACTED_SSID-5G";
+          wifi-security = {
+            key-mgmt = "wpa-psk";
+            psk = "REDACTED_WIFI_PSK";
+          };
+        };
+        wlan-24 = {
+          connection = {
+            id = "REDACTED_SSID";
+            type = "wifi";
+            autoconnect = true;
+            autoconnect-priority = 5;
+          };
+          wifi.ssid = "REDACTED_SSID";
+          wifi-security = {
+            key-mgmt = "wpa-psk";
+            psk = "REDACTED_WIFI_PSK";
+          };
+        };
+        telekom = {
+          connection = {
+            id = "telekom";
+            type = "gsm";
+            autoconnect = true;
+          };
+          # congstar via telekom (working combo from 2026-07-18: MM bearer on
+          # qmapmux0.0, PAP auth)
+          gsm = {
+            apn = "internet.v6.telekom";
+            username = "telekom";
+            password = "tm";
+          };
+        };
       };
-      networks."REDACTED_SSID" = {
-        psk = "REDACTED_WIFI_PSK";
-        priority = 5;
-      };
-      extraConfig = ''
-        country=DE
-      '';
     };
-    networkmanager.enable = false;
 
-    # rmnet is not ethernet - dhcpcd's bpf/arp spam on it is pure noise;
-    # cellular data gets configured via qmi (wds), not DHCP
-    dhcpcd.denyInterfaces = ["rmnet*"];
+    # NM owns dhcp now; two clients on one interface ends badly
+    dhcpcd.enable = false;
   };
 
   nix.settings = {
@@ -117,7 +152,7 @@
   # WiFi fixes for ath11k WCN6750
   systemd.services.wifi-fix = {
     description = "WiFi regulatory domain and power save fix";
-    before = ["wpa_supplicant.service"];
+    before = ["NetworkManager.service"];
     wantedBy = ["multi-user.target"];
     serviceConfig = {
       Type = "oneshot";
@@ -180,27 +215,18 @@
     '';
   };
 
-  # ath11k stalls sometimes take /dev/rfkill down with them; the stock unit's
-  # BindPaths=/dev/rfkill then hard-fails namespace setup on every restart
-  # (observed 2026-07-18: status=226/NAMESPACE) and wifi stays dead forever.
-  # Same list as upstream, rfkill made optional via the "-" prefix.
-  systemd.services.wpa_supplicant.serviceConfig.BindPaths = lib.mkForce [
-    "/etc/wpa_supplicant"
-    "/run/wpa_supplicant"
-    "/proc/sys/net"
-    "-/dev/rfkill"
-    "/run/dbus"
-  ];
+  # (the wpa_supplicant.service BindPaths/rfkill override died with the NM
+  # migration 2026-08-18 - NM runs wpa_supplicant internally, no unit)
 
   # NOTE: qbootctl is BANNED on this device (2026-07-18: its slot writes made
   # BOTH slots unbootable - bounced to fastboot, black screens, and fastboot
   # set_active / erase misc could not repair it). Slot ops = fastboot only.
 
-  # WiFi watchdog - restart wpa_supplicant when wifi stops forwarding packets
+  # WiFi watchdog - kick NetworkManager when wifi stops forwarding packets
   systemd.services.wifi-watchdog = {
     description = "WiFi watchdog (workaround for ath11k WCN6750 intermittent failures)";
     wantedBy = ["multi-user.target"];
-    after = ["wpa_supplicant.service"];
+    after = ["NetworkManager.service"];
     path = with pkgs; [iputils systemd iproute2];
     serviceConfig = {
       Restart = "always";
@@ -230,9 +256,9 @@
               sleep 2
               ip link set wlan0 up
             else
-              echo "restarting wpa_supplicant + dhcpcd ($RESTARTS)"
+              echo "restarting NetworkManager ($RESTARTS)"
             fi
-            systemctl restart wpa_supplicant dhcpcd
+            systemctl restart NetworkManager
             sleep 10
             FAILS=0
           fi
