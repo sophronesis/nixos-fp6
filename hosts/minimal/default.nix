@@ -105,11 +105,9 @@
     # report FD810 before WLR_RENDERER=pixman gets dropped)
     mesa-demos
     kmscube
-    # plasma mobile experiment (BRINGUP_PLAN track C, 2026-08-18): packages
-    # only - hyprland stays the greetd default. to test, point a runtime
-    # greetd toml at the Exec from share/wayland-sessions/plasma-mobile.desktop
-    pkgs-unstable.kdePackages.plasma-mobile
-    pkgs-unstable.maliit-keyboard
+    # plasma mobile (BRINGUP_PLAN track C): pin-version everything
+    kdePackages.plasma-mobile
+    maliit-keyboard
   ];
 
   # WiFi fixes for ath11k WCN6750
@@ -327,17 +325,17 @@
   # fallback, so if it ever breaks, point greetd back at sway below.
   programs.hyprland.enable = true;
 
-  # plasma mobile, take 3 (BRINGUP_PLAN track C route b): the plasma6 module
-  # assembles the session glue the bare-toml attempts were missing (kwin,
-  # kded, dbus/systemd plumbing, XDG dirs). kdePackages is overlaid to the
-  # unstable 6.7 set in flake.nix so module and packages agree. hyprland
-  # remains the greetd default - plasma boots only via a test drop-in until
-  # kwin proves stable on the a810.
+  # plasma mobile, take 4 (BRINGUP_TRACK C route b): plasma6 module with the
+  # PIN's own kdePackages everywhere - the kdePackages graft to unstable
+  # (take 3) silently didn't reach the module and produced a 6.6.3 shell
+  # loading 6.7.4/qt6.11 plugins ("uses incompatible Qt library"). all-pin
+  # means version consistency by construction. hyprland remains the greetd
+  # default - plasma boots only via a test drop-in until kwin proves stable.
   services.desktopManager.plasma6 = {
     enable = true;
     enableQt5Integration = false;
   };
-  services.displayManager.sessionPackages = [pkgs-unstable.kdePackages.plasma-mobile];
+  services.displayManager.sessionPackages = [pkgs.kdePackages.plasma-mobile];
 
   # phone-tuned config; hyprland has no /etc fallback so greetd passes it
   # via --config

@@ -81,7 +81,7 @@
       };
   in
     flake-utils.lib.eachSystem ["aarch64-linux"] (system: let
-      pkgs' = import nixpkgs {
+      pkgs = import nixpkgs {
         inherit system;
         config.allowUnfree = true;
       };
@@ -92,10 +92,6 @@
         inherit system;
         config.allowUnfree = true;
       };
-
-      # plasma 6.7 experiment: drive the pin's plasma6 module with unstable's
-      # kdePackages so module + packages agree on one version (2026-08-18)
-      pkgs = pkgs' // {inherit (pkgs-unstable) kdePackages;};
 
       nixosConfigurations = {
         minimal = nixpkgs.lib.nixosSystem {
@@ -127,7 +123,7 @@
     })
     // {
       nixosConfigurations = let
-        pkgs' = import nixpkgs {
+        pkgs = import nixpkgs {
           system = "aarch64-linux";
           config.allowUnfree = true;
         };
@@ -135,9 +131,6 @@
           system = "aarch64-linux";
           config.allowUnfree = true;
         };
-        # keep in sync with the eachSystem block: unstable kdePackages on the
-        # pinned pkgs so the plasma6 module and plasma packages match versions
-        pkgs = pkgs' // {inherit (pkgs-unstable) kdePackages;};
       in {
         minimal = nixpkgs.lib.nixosSystem {
           system = "aarch64-linux";
