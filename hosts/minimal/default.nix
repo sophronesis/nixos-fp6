@@ -92,6 +92,7 @@
     foot
     alacritty
     fastfetch
+    firefox
     chafa
     feh
     imv
@@ -289,6 +290,10 @@
   environment.variables = {
     GALLIUM_DRIVER = "softpipe";
     WLR_NO_HARDWARE_CURSORS = "1";
+    # a810 UBWC produces rainbow artifacts on text (mesa 26.2, confirmed by
+    # on-device A/B 2026-08-18: noubwc = clean, default = garbage). candidate
+    # upstream mesa bug - re-test on each mesa bump and drop when fixed.
+    FD_MESA_DEBUG = "noubwc";
     # 2026-08-18 evening: pkgs-unstable mesa 26.2 verified on-device -
     # eglinfo reports "Adreno (TM) 810" on gbm+surfaceless. explicit gles2
     # (NOT unset) so wlroots never wanders into the vulkan/turnip probe.
@@ -345,6 +350,7 @@
     # volume-up toggles the on-screen keyboard (speakers dead upstream anyway)
     bind = , XF86AudioRaiseVolume, exec, pkill -SIGRTMIN wvkbd-mobintl
     bind = SUPER, Q, exec, ${pkgs.foot}/bin/foot
+    bind = SUPER, Return, exec, ${pkgs.foot}/bin/foot
     bind = SUPER, C, killactive
   '';
 
