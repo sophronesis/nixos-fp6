@@ -3,6 +3,10 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    # fresh unstable ONLY for mesa (a810/gen80300 needs >= 26.2; the main pin
+    # predates it). drop again once the main pin gets bumped past mesa 26.2
+    # (BRINGUP_PLAN.md track A). added 2026/08/18.
+    nixpkgs-unstable.url = "github:NixOS/nixpkgs/nixos-unstable";
     flake-utils.url = "github:numtide/flake-utils";
     agenix = {
       url = "github:ryantm/agenix";
@@ -12,6 +16,7 @@
 
   outputs = {
     nixpkgs,
+    nixpkgs-unstable,
     flake-utils,
     agenix,
     ...
@@ -75,16 +80,25 @@
         config.allowUnfree = true;
       };
 
+      # same pattern as the laptop flake: secondary channel package set passed
+      # via specialArgs so modules can cherry-pick (here: mesa for the a810)
+      pkgs-unstable = import nixpkgs-unstable {
+        inherit system;
+        config.allowUnfree = true;
+      };
+
       nixosConfigurations = {
         minimal = nixpkgs.lib.nixosSystem {
           inherit system;
           modules = [./hosts/minimal agenix.nixosModules.default];
           inherit pkgs;
+          specialArgs = {inherit pkgs-unstable;};
         };
         qemu = nixpkgs.lib.nixosSystem {
           inherit system;
           modules = [./hosts/qemu];
           inherit pkgs;
+          specialArgs = {inherit pkgs-unstable;};
         };
       };
     in {
@@ -107,16 +121,22 @@
           system = "aarch64-linux";
           config.allowUnfree = true;
         };
+        pkgs-unstable = import nixpkgs-unstable {
+          system = "aarch64-linux";
+          config.allowUnfree = true;
+        };
       in {
         minimal = nixpkgs.lib.nixosSystem {
           system = "aarch64-linux";
           modules = [./hosts/minimal agenix.nixosModules.default];
           inherit pkgs;
+          specialArgs = {inherit pkgs-unstable;};
         };
         qemu = nixpkgs.lib.nixosSystem {
           system = "aarch64-linux";
           modules = [./hosts/qemu];
           inherit pkgs;
+          specialArgs = {inherit pkgs-unstable;};
         };
       };
 

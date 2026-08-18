@@ -2,6 +2,7 @@
   config,
   lib,
   pkgs,
+  pkgs-unstable,
   ...
 }: {
   imports = [
@@ -96,6 +97,10 @@
     imv
     wvkbd
     btop
+    # GL probes for the pkgs-unstable mesa driver (eglinfo / kmscube must
+    # report FD810 before WLR_RENDERER=pixman gets dropped)
+    mesa-demos
+    kmscube
   ];
 
   # WiFi fixes for ath11k WCN6750
@@ -260,8 +265,16 @@
     };
   };
 
-  # graphics: mesa >= 26 has freedreno support for this adreno (gen80300)
-  hardware.graphics.enable = true;
+  # graphics: the a810 (gen80300) needs mesa >= 26.2 - the main pin's mesa
+  # predates it (fd_pipe "unsupported GPU id"). take JUST the driver from
+  # pkgs-unstable: glvnd routes GL through /run/opengl-driver, so apps stay
+  # on the pinned libs and only the driver underneath changes (2026/08/18).
+  # verify with `eglinfo -B` / kmscube: renderer must say FD810/Adreno, THEN
+  # WLR_RENDERER=pixman can go (see environment.variables below).
+  hardware.graphics = {
+    enable = true;
+    package = pkgs-unstable.mesa;
+  };
   security.rtkit.enable = true;
 
   # bluetooth (WCN6755; fw qca/msbtfw12.mbn ships via firmware-fairphone-fp6)
