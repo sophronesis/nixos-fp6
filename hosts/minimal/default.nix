@@ -289,13 +289,11 @@
   environment.variables = {
     GALLIUM_DRIVER = "softpipe";
     WLR_NO_HARDWARE_CURSORS = "1";
-    # wlroots MUST NOT probe gles2/vulkan on this mesa: freedreno GL predates
-    # the a810 (fd_pipe: "unsupported GPU id") and turnip rejects it too
-    # (VK_ERROR_INCOMPATIBLE_DRIVER) - sway then dies at renderer init
-    # instead of falling back. jul-18 tree had this export; the post-brick
-    # cleanup commit lost it (found the hard way 2026-08-18). drop it once
-    # the mesa 26.2 bump lands (BRINGUP_PLAN.md track A) to get hw accel.
-    WLR_RENDERER = "pixman";
+    # 2026-08-18 evening: pkgs-unstable mesa 26.2 verified on-device -
+    # eglinfo reports "Adreno (TM) 810" on gbm+surfaceless. explicit gles2
+    # (NOT unset) so wlroots never wanders into the vulkan/turnip probe.
+    # rollback if the session misbehaves: set back to "pixman".
+    WLR_RENDERER = "gles2";
   };
 
   services.pipewire = {
