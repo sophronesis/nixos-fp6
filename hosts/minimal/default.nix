@@ -276,6 +276,13 @@
   environment.variables = {
     GALLIUM_DRIVER = "softpipe";
     WLR_NO_HARDWARE_CURSORS = "1";
+    # wlroots MUST NOT probe gles2/vulkan on this mesa: freedreno GL predates
+    # the a810 (fd_pipe: "unsupported GPU id") and turnip rejects it too
+    # (VK_ERROR_INCOMPATIBLE_DRIVER) - sway then dies at renderer init
+    # instead of falling back. jul-18 tree had this export; the post-brick
+    # cleanup commit lost it (found the hard way 2026-08-18). drop it once
+    # the mesa 26.2 bump lands (BRINGUP_PLAN.md track A) to get hw accel.
+    WLR_RENDERER = "pixman";
   };
 
   services.pipewire = {
@@ -289,6 +296,17 @@
     enable = true;
     wrapperFeatures.gtk = true;
     extraPackages = with pkgs; [swaybg swaylock swayidle waybar];
+  };
+
+  # greetd must never give up: early-boot races (DRM/session not ready yet)
+  # can kill the first sway attempts, and the default start-limit then leaves
+  # the phone on a dead console until someone ssh/serials in (2026-08-18).
+  systemd.services.greetd = {
+    unitConfig.StartLimitIntervalSec = 0;
+    serviceConfig = {
+      Restart = lib.mkForce "always";
+      RestartSec = 3;
+    };
   };
 
   # greetd with autologin sph, start sway
