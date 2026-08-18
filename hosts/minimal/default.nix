@@ -102,6 +102,11 @@
     # report FD810 before WLR_RENDERER=pixman gets dropped)
     mesa-demos
     kmscube
+    # plasma mobile experiment (BRINGUP_PLAN track C, 2026-08-18): packages
+    # only - hyprland stays the greetd default. to test, point a runtime
+    # greetd toml at the Exec from share/wayland-sessions/plasma-mobile.desktop
+    pkgs-unstable.kdePackages.plasma-mobile
+    pkgs-unstable.maliit-keyboard
   ];
 
   # WiFi fixes for ath11k WCN6750
@@ -340,9 +345,11 @@
       }
     }
 
-    gestures {
-      workspace_swipe = true
-    }
+    # workspace_swipe: flagged as a config error by this hyprland version
+    # (gesture syntax changed upstream) - disabled 2026-08-18, revisit on bump
+    # gestures {
+    #   workspace_swipe = true
+    # }
 
     exec-once = ${pkgs.foot}/bin/foot
     exec-once = ${pkgs.wvkbd}/bin/wvkbd-mobintl -L 280 --hidden
