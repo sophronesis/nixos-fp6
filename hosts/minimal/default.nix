@@ -107,6 +107,10 @@
     kmscube
     # plasma mobile (BRINGUP_PLAN track C): pin-version everything
     kdePackages.plasma-mobile
+    # mobileshell hard-imports org.kde.plasma.networkmanagement (folio dies
+    # to a black screen without it, found 2026-08-18) - the qml module works
+    # even without the NetworkManager daemon
+    kdePackages.plasma-nm
     maliit-keyboard
   ];
 
