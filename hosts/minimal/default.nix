@@ -394,8 +394,11 @@
     enable = true;
     settings = {
       default_session = {
-        # hyprland since 2026-08-18; fallback: "${pkgs.sway}/bin/sway"
-        command = "${pkgs.hyprland}/bin/Hyprland --config /etc/hypr/hyprland.conf";
+        # plasma mobile since 2026-08-18 late evening (the hyprland branch
+        # outlived its own name within hours). fallbacks:
+        #   "${pkgs.hyprland}/bin/Hyprland --config /etc/hypr/hyprland.conf"
+        #   "${pkgs.sway}/bin/sway"
+        command = "${pkgs.kdePackages.plasma-workspace}/libexec/plasma-dbus-run-session-if-needed ${pkgs.kdePackages.plasma-mobile}/bin/startplasmamobile";
         user = "sph";
       };
     };
