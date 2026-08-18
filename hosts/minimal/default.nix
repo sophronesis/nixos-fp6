@@ -31,12 +31,15 @@
       # the debugging lifeline and is configured by the usb-gadget service
       unmanaged = ["usb0" "rmnet*"];
       ensureProfiles.profiles = {
+        # 2.4GHz outranks 5G on purpose: from the phone's usual spot the 5G
+        # AP is at -97dBm (measured 2026-07-18) and NM flap-loops on it
+        # (seen 2026-08-18 night). 5G remains for manual use near the AP.
         wlan-5g = {
           connection = {
             id = "REDACTED_SSID-5G";
             type = "wifi";
             autoconnect = true;
-            autoconnect-priority = 10;
+            autoconnect-priority = 5;
           };
           wifi.ssid = "REDACTED_SSID-5G";
           wifi-security = {
@@ -49,7 +52,7 @@
             id = "REDACTED_SSID";
             type = "wifi";
             autoconnect = true;
-            autoconnect-priority = 5;
+            autoconnect-priority = 10;
           };
           wifi.ssid = "REDACTED_SSID";
           wifi-security = {
