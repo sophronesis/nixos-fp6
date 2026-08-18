@@ -327,6 +327,18 @@
   # fallback, so if it ever breaks, point greetd back at sway below.
   programs.hyprland.enable = true;
 
+  # plasma mobile, take 3 (BRINGUP_PLAN track C route b): the plasma6 module
+  # assembles the session glue the bare-toml attempts were missing (kwin,
+  # kded, dbus/systemd plumbing, XDG dirs). kdePackages is overlaid to the
+  # unstable 6.7 set in flake.nix so module and packages agree. hyprland
+  # remains the greetd default - plasma boots only via a test drop-in until
+  # kwin proves stable on the a810.
+  services.desktopManager.plasma6 = {
+    enable = true;
+    enableQt5Integration = false;
+  };
+  services.displayManager.sessionPackages = [pkgs-unstable.kdePackages.plasma-mobile];
+
   # phone-tuned config; hyprland has no /etc fallback so greetd passes it
   # via --config
   environment.etc."hypr/hyprland.conf".text = ''
