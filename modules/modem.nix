@@ -238,7 +238,12 @@ in {
         description = "Unlock SIM PIN1 from secret";
         before = ["ModemManager.service"];
         after = ["msm-modem-uim-selection.service"];
-        requires = ["msm-modem-uim-selection.service"];
+        # wants, NOT requires: uim-selection's first attempt often races the
+        # modem rproc and fails (its Restart then succeeds ~10s later), and a
+        # hard requires cancels this oneshot for the whole boot (seen
+        # 2026-08-18: "Dependency failed"). our own qmicli loop below waits
+        # for the card anyway.
+        wants = ["msm-modem-uim-selection.service"];
         wantedBy = ["ModemManager.service"];
         path = with pkgs; [libqmi gnugrep coreutils];
         script = ''
