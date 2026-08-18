@@ -28,7 +28,11 @@ echo "=== building boot.img ==="
 BOOT_IMG=$(nix build "$FLAKE_DIR#packages.aarch64-linux.boot-image-minimal" --print-out-paths --no-link)
 echo "built: $BOOT_IMG ($(stat -c%s "$BOOT_IMG" | numfmt --to=iec))"
 
-echo "=== flashing to boot_b ==="
+echo "=== flashing to boot_$SLOT ==="
+# block-guard (2026-08-18) keeps the boot lun kernel-read-only; lift it just
+# for this write and re-arm even if dd fails
+command -v block-guard >/dev/null && block-guard off
+trap 'command -v block-guard >/dev/null && block-guard on' EXIT
 dd if="$BOOT_IMG" of="$BOOT_PART" bs=4M
 sync
 

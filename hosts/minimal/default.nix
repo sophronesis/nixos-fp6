@@ -11,6 +11,8 @@
     # revisit after v7.1.2-milos kernel lands.
     ../../modules/modem.nix
     ../../modules/bootmac.nix
+    # brick guard: UFS luns read-only at boot (2026-08-18, post-qbootctl)
+    ../../modules/block-guard.nix
   ];
 
   networking = {
@@ -92,7 +94,6 @@
     chafa
     feh
     imv
-    qbootctl
     wvkbd
     btop
   ];
@@ -175,19 +176,9 @@
     "/run/dbus"
   ];
 
-  # mark the current A/B slot successful once boot completes - without this
-  # the bootloader burns a retry every boot and eventually flips slots
-  # (= surprise android). also gives us `qbootctl` for cable-free slot hops.
-  systemd.services.qbootctl-mark-successful = {
-    description = "Mark current A/B slot as successfully booted";
-    wantedBy = ["multi-user.target"];
-    after = ["multi-user.target"];
-    serviceConfig = {
-      Type = "oneshot";
-      RemainAfterExit = true;
-      ExecStart = "${pkgs.qbootctl}/bin/qbootctl -m";
-    };
-  };
+  # NOTE: qbootctl is BANNED on this device (2026-07-18: its slot writes made
+  # BOTH slots unbootable - bounced to fastboot, black screens, and fastboot
+  # set_active / erase misc could not repair it). Slot ops = fastboot only.
 
   # WiFi watchdog - restart wpa_supplicant when wifi stops forwarding packets
   systemd.services.wifi-watchdog = {
@@ -269,7 +260,7 @@
     };
   };
 
-  # graphics + software rendering (mesa doesn't support this adreno chip yet)
+  # graphics: mesa >= 26 has freedreno support for this adreno (gen80300)
   hardware.graphics.enable = true;
   security.rtkit.enable = true;
 
@@ -279,12 +270,11 @@
     powerOnBoot = true;
   };
 
-  # mesa LLVM JIT SIGILLs on this adreno (mesa #13314) - use softpipe like pmOS does
+  # GPU rendering since the nixpkgs bump (mesa 26 freedreno on gen80300).
+  # GALLIUM_DRIVER only steers the *software* fallback path: llvmpipe's
+  # LLVM JIT SIGILLs on this SoC (mesa #13314), so softpipe like pmOS does.
   environment.variables = {
-    LIBGL_ALWAYS_SOFTWARE = "1";
-    MESA_LOADER_DRIVER_OVERRIDE = "softpipe";
     GALLIUM_DRIVER = "softpipe";
-    WLR_RENDERER = "pixman";
     WLR_NO_HARDWARE_CURSORS = "1";
   };
 
