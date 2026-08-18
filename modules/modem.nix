@@ -249,7 +249,10 @@ in {
               echo "SIM already unlocked"; exit 0
             fi
             if printf '%s' "$STATUS" | grep -q "pin1-or-upin-pin-required"; then
-              RETRIES=$(printf '%s' "$STATUS" | grep "PIN1 retries" | grep -oE "[0-9]+" | head -1)
+              # tail, not head: the line is "PIN1 retries: '3'" and head -1
+              # grabs the 1 out of "PIN1" - the guard then refuses forever
+              # (bit us 2026-08-18: reported "only 1 retries" on a 3/3 SIM)
+              RETRIES=$(printf '%s' "$STATUS" | grep "PIN1 retries" | grep -oE "[0-9]+" | tail -1)
               if [ "''${RETRIES:-0}" -ge 2 ]; then
                 if $QMI --uim-verify-pin=PIN1,"$(cat ${cfg.pinFile})"; then
                   echo "SIM PIN verified"; exit 0
