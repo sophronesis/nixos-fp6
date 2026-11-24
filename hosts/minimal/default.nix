@@ -451,9 +451,19 @@
   # plasma lockscreen/OSK: maliit must autostart as kwin's input method
   # (punch list since 2026-08-18 - without this the phone has NO keyboard at
   # all, not even on the lockscreen, so login is impossible)
+  # InputMethod must be a desktop file with an ABSOLUTE Exec path: the
+  # upstream desktop file uses bare "Exec=maliit-keyboard" and kwin's
+  # session-start launch of it failed silently on 2026-11-24 even though
+  # the binary was in PATH. verified working via the user-kwinrc override
+  # with this exact absolute form (kwin restart picked it up).
   environment.etc."xdg/kwinrc".text = ''
     [Wayland]
-    InputMethod=${pkgs.maliit-keyboard}/share/applications/com.github.maliit.keyboard.desktop
+    InputMethod=${pkgs.writeText "maliit-keyboard-absolute.desktop" ''
+      [Desktop Entry]
+      Exec=${pkgs.maliit-keyboard}/bin/maliit-keyboard
+      Name=Maliit Keyboard
+      Type=Application
+    ''}
   '';
 
   # maliit-keyboard is launched by kwin with the session environment; without
