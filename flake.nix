@@ -45,6 +45,9 @@
         # Build Android boot image
         # header_version 2 works on FP6 with correct os_version
         # os_version must match device firmware to pass anti-rollback
+        # bumped 2026-11-22: android 16.115 OTA raised the boot-image
+        # patch floor above 2026-02 (old value rejected pre-kernel, 5s
+        # fastboot return) - match the new security patch month
         mkbootimg \
           --header_version 2 \
           --kernel Image-with-dtb.gz \
@@ -56,8 +59,8 @@
           --dtb_offset 0x01f00000 \
           --tags_offset 0x00000100 \
           --pagesize 4096 \
-          --os_version 15.0.0 \
-          --os_patch_level 2026-02 \
+          --os_version 16.115.0 \
+          --os_patch_level 2026-10 \
           --dtb "$kernelPath/dtbs/qcom/milos-fairphone-fp6.dtb" \
           -o "$out"
 
