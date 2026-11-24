@@ -120,6 +120,33 @@
   # watchdog during shutdown so a hung reboot self-resets in 2min instead.
   systemd.watchdog.rebootTime = "2min";
 
+  # no auto-suspend: a suspended phone drops off usb+wifi mid-build and only
+  # a physical cable replug brings the gadget back (2026-11-24, twice, both
+  # silent in the journal). the runtime mask dies on every reboot, so make
+  # it permanent here - same four targets the runtime mask covered.
+  systemd.targets.sleep.enable = false;
+  systemd.targets.suspend.enable = false;
+  systemd.targets.hibernate.enable = false;
+  systemd.targets.hybrid-sleep.enable = false;
+
+  # the plasma-mobile first-start wizard blocks the screen after every boot
+  # (it is not a systemd unit and has no upstream disable - killed by hand
+  # 2026-11-24). declare it finished so it never launches; harmless if the
+  # user later completes it for real.
+  systemd.services.fp6-wizard-finished = {
+    description = "Mark the plasma-mobile first-start wizard as finished";
+    after = [ "local-fs.target" ];
+    wantedBy = [ "multi-user.target" ];
+    serviceConfig = {
+      Type = "oneshot";
+      User = "sph";
+      ExecStart = pkgs.writeShellScript "mark-wizard-finished" ''
+        mkdir -p /home/sph/.config
+        printf "[General]\nwizardFinished=true\n" > /home/sph/.config/plasma_org.kde.plasma.mobileinitialstart
+      '';
+    };
+  };
+
   environment.systemPackages = with pkgs; [
     iw
     tailscale
