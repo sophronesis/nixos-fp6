@@ -90,7 +90,17 @@
   services.openssh = {
     enable = true;
     settings.PermitRootLogin = "yes";
+    # auth/connection detail in the journal - the sshd wedge (2026-11-22/24)
+    # is still undiagnosed; VERBOSE at least leaves fingerprints
+    settings.LogLevel = "VERBOSE";
   };
+
+  # cap the persistent journal or it eats the SD card. storage=persistent
+  # already comes from the fp6 module; journals surviving reboots is what
+  # made the 2026-11-24 hang hunts actually debuggable
+  services.journald.extraConfig = ''
+    SystemMaxUse=400M
+  '';
 
   # SIM PIN as an age secret (encrypted to the phone's ssh host key +
   # sph's key; see secrets/secrets.nix) - decrypted to /run/agenix at
@@ -228,7 +238,12 @@
   # WiFi watchdog - kick NetworkManager when wifi stops forwarding packets
   systemd.services.wifi-watchdog = {
     description = "WiFi watchdog (workaround for ath11k WCN6750 intermittent failures)";
-    wantedBy = ["multi-user.target"];
+    # DISABLED 2026-11-22: pings the hardcoded august-era gateway 192.168.2.1
+    # via -I wlan0 - unfixable failures on the current 192.168.68.x wifi ->
+    # "restart NetworkManager" fires ~3 min after every boot -> ALL interface
+    # configs drop (incl. usb0 172.16.42.1) -> total network loss + sshd
+    # unreachable. re-enable ONLY with a retargeted, interface-agnostic ping.
+    # wantedBy = ["multi-user.target"];
     after = ["NetworkManager.service"];
     path = with pkgs; [iputils systemd iproute2];
     serviceConfig = {
@@ -432,6 +447,19 @@
       };
     };
   };
+
+  # plasma lockscreen/OSK: maliit must autostart as kwin's input method
+  # (punch list since 2026-08-18 - without this the phone has NO keyboard at
+  # all, not even on the lockscreen, so login is impossible)
+  environment.etc."xdg/kwinrc".text = ''
+    [Wayland]
+    InputMethod=${pkgs.maliit-keyboard}/share/applications/com.github.maliit.keyboard.desktop
+  '';
+
+  # maliit-keyboard is launched by kwin with the session environment; without
+  # QT_QPA_PLATFORM it defaults to the X11 plugin and aborts instantly on a
+  # wayland-only session (coredump 2026-11-22, no keyboard on the lockscreen)
+  environment.sessionVariables.QT_QPA_PLATFORM = "wayland";
 
   # minimal sway config at /etc/sway/config - floating windows, drag-to-move
   environment.etc."sway/config".text = ''
