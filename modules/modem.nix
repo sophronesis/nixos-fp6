@@ -260,6 +260,10 @@ in {
               RETRIES=$(printf '%s' "$STATUS" | grep "PIN1 retries" | grep -oE "[0-9]+" | tail -1)
               if [ "''${RETRIES:-0}" -ge 2 ]; then
                 if $QMI --uim-verify-pin=PIN1,"$(cat ${cfg.pinFile})"; then
+                  # push the PIN through ModemManager as well: a qmicli-level
+                  # verify leaves MM "locked" and --enable refuses ("device
+                  # locked") despite a verified SIM (seen 2026-11-22)
+                  ${pkgs.modemmanager}/bin/mmcli -i any --pin "$(cat ${cfg.pinFile})" >/dev/null 2>&1 || true
                   echo "SIM PIN verified"; exit 0
                 fi
                 echo "PIN verify FAILED - not retrying (protecting remaining retries)"
