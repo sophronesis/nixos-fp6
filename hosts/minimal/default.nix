@@ -130,19 +130,19 @@
   systemd.targets.hybrid-sleep.enable = false;
 
   # the plasma-mobile first-start wizard blocks the screen after every boot
-  # (it is not a systemd unit and has no upstream disable - killed by hand
-  # 2026-11-24). declare it finished so it never launches; harmless if the
-  # user later completes it for real.
-  systemd.services.fp6-wizard-finished = {
-    description = "Mark the plasma-mobile first-start wizard as finished";
-    after = [ "local-fs.target" ];
-    wantedBy = [ "multi-user.target" ];
+  # and launches unconditionally: no upstream disable, no config skip flag
+  # (wizardFinished is a Wizard-class property, not a config key - verified
+  # via kreadconfig6 2026-11-24). declarative kill shortly after the
+  # session starts; harmless if the wizard is already gone.
+  systemd.services.fp6-wizard-kill = {
+    description = "Kill the plasma-mobile first-start wizard";
+    after = [ "graphical.target" ];
+    wantedBy = [ "graphical.target" ];
     serviceConfig = {
       Type = "oneshot";
-      User = "sph";
-      ExecStart = pkgs.writeShellScript "mark-wizard-finished" ''
-        mkdir -p /home/sph/.config
-        printf "[General]\nwizardFinished=true\n" > /home/sph/.config/plasma_org.kde.plasma.mobileinitialstart
+      ExecStart = pkgs.writeShellScript "fp6-wizard-kill" ''
+        sleep 12
+        ${pkgs.procps}/bin/pkill -f plasma-mobile-initial-start || true
       '';
     };
   };
