@@ -295,6 +295,22 @@
     };
   };
 
+  # QRTR nameserver: QMI service discovery. libssc finds the ADSP's SSC
+  # sensor service through it - without it qrtr-lookup shows nothing and
+  # every sensor client gets silence (found live 2026-11-25: starting
+  # qrtr-ns made service 767 = SSC appear immediately).
+  systemd.services.qrtr-ns = {
+    description = "QRTR nameserver (QMI service discovery)";
+    wantedBy = ["multi-user.target"];
+    before = ["hexagonrpcd-adsp-rootpd.service" "iio-sensor-proxy.service"];
+    serviceConfig = {
+      Type = "simple";
+      ExecStart = "${pkgs.qrtr}/bin/qrtr-ns";
+      Restart = "always";
+      RestartSec = "2s";
+    };
+  };
+
   # exposes the sensors as IIO (orientation + ambient light) for plasma.
   # package = the overlay's SSC-enabled iio-sensor-proxy 3.9
   hardware.sensor.iio.enable = true;
