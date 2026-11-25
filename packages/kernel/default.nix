@@ -1,23 +1,27 @@
 {
   ccacheStdenv,
-  fetchFromGitHub,
   fetchFromGitLab,
+  fetchgit,
   gzip,
   lib,
   linuxKernel,
   stdenv,
   ...
 }: let
-  # Kernel source from milos-mainline repository (SM7635 SoC support)
-  # v7.1.2-milos: FP6 DTS now wires the full display + GPU stack (mdss/dsi0 +
-  # panel "boe,bj631jhm-t71-d900" handled by the NT37705 driver, adreno 810 +
-  # gmu + zap firmware-name at qcom/milos/fairphone/fp6/gen80300_zap.mbn).
-  # history: v6.19.0 = simplefb only; v6.19.10 = dummy-panel, display broke.
-  kernelSrc = fetchFromGitHub {
-    owner = "milos-mainline";
-    repo = "linux";
-    rev = "v7.1.2-milos";
-    hash = "sha256-AJwEmRcRjxn6r+xDMBTzptjTwZ/+q/JiX3D7gg2x3nM=";
+  # Kernel source: Catcrafts' milos-linux fork, branch combined-stable
+  # (27825d9fd, 2026-11) - the FP6 daily-driver kernel by the dev who
+  # brought up audio, mic, VoLTE calls, NFC, GPS, all sensors, the main
+  # camera (IMX896 + C-PHY driver he wrote) AND the ultra-wide (building
+  # on nondescriptpointer's work), plus the display/GPU stack we had on
+  # v7.1.2-milos. his feature branches + docs: forgejo.catcrafts.net/
+  # Catcrafts/milos-linux (branches: audio, camera-main, camera-front,
+  # alsprox-dev, ...) and blog: catcrafts.net/posts. end-to-end tested:
+  # working calls incl 112 emergency on the live network, fingerprint
+  # enrollment, camera previews.
+  kernelSrc = fetchgit {
+    url = "https://forgejo.catcrafts.net/Catcrafts/milos-linux";
+    rev = "27825d9fdbd75e7281e74b44149c8c19da129793";
+    hash = "sha256-wc0SdApQkWmOAlYVHEMUlJ6eX2/dvLtWLrTX+49Ghq0=";
   };
 
   # PostmarketOS pmaports for kernel config
@@ -80,18 +84,6 @@ in
 
     allowImportFromDerivation = true;
     configfile = configfile;
-    kernelPatches = map (p: { patch = p; }) [
-      # FP6 wide camera (OmniVision OV13B10) - nondescriptpointer's port:
-      # CAMSS TFE665 ISP + CSIPHY v2.2.1 + SM7635 resources + OV13B10
-      # supplies + milos DTS with the FP6 ultra-wide node. verified to
-      # apply cleanly to v7.1.2-milos (patch --dry-run, 2026-11-25).
-      # source: github.com/nondescriptpointer/fairphone6-wide-camera-linux
-      ./patches/0001-media-qcom-camss-add-TFE665-VFE-support-for-milos.patch
-      ./patches/0002-media-qcom-camss-add-CSIPHY-v2.2.1-milos-lane-config.patch
-      ./patches/0003-media-qcom-camss-add-SM7635-resources-and-compatible.patch
-      ./patches/0004-media-ov13b10-add-OF-match-selection-API-and-supplies.patch
-      ./patches/0005-arm64-dts-qcom-milos-add-CAMSS-and-FP6-ultra-wide-ca.patch
-    ];
     modDirVersion = modDirVersion;
     src = kernelSrc;
     # Build with clang/LLVM as pmOS does - via ccache: the cache dir is
