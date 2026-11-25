@@ -120,6 +120,47 @@
   # watchdog during shutdown so a hung reboot self-resets in 2min instead.
   systemd.watchdog.rebootTime = "2min";
 
+  # wifi self-heal (2026-11-25): the ath11k firmware stalls silently - zero
+  # journal trace, all paths dead, only a reboot recovered it (twice today).
+  # this watchdog pings the CURRENT default gateway over wlan0 (dynamic -
+  # the old hardcoded-192.168.2.1 killer is retired) and on 4 consecutive
+  # failures bounces ONLY the wlan0 interface + re-applies the ath11k cure.
+  # NetworkManager is never restarted (that was the network-death cycle).
+  systemd.services.fp6-wifi-selfheal = {
+    description = "FP6 wifi self-heal: bounce wlan0 when the gateway goes silent";
+    after = [ "network-online.target" ];
+    wantedBy = [ "multi-user.target" ];
+    path = [ pkgs.iproute2 pkgs.iputils pkgs.iw ];
+    serviceConfig = {
+      Type = "simple";
+      User = "root";
+      ExecStart = pkgs.writeShellScript "fp6-wifi-selfheal" ''
+        fails=0
+        while true; do
+          gw=$(ip route show default 2>/dev/null | awk '/default/{print $3; exit}')
+          if [ -n "$gw" ] && ping -c1 -W3 -I wlan0 "$gw" >/dev/null 2>&1; then
+            fails=0
+          else
+            fails=$((fails+1))
+            if [ "$fails" -ge 4 ]; then
+              echo "$(date -u) gateway silent x4 - bouncing wlan0"
+              ip link set wlan0 down
+              sleep 2
+              ip link set wlan0 up
+              sleep 6
+              iw reg set DE 2>/dev/null || true
+              iw dev wlan0 set power_save off 2>/dev/null || true
+              ip link set wlan0 mtu 1400 2>/dev/null || true
+              echo "$(date -u) bounce done"
+              fails=0
+            fi
+          fi
+          sleep 15
+        done
+      '';
+    };
+  };
+
   # no auto-suspend: a suspended phone drops off usb+wifi mid-build and only
   # a physical cable replug brings the gadget back (2026-11-24, twice, both
   # silent in the journal). the runtime mask dies on every reboot, so make
