@@ -368,6 +368,9 @@
     # live sensor panel: all five sensors + global/ground/local height
     # (runtime band-aid from 2026-11-25 promoted to the tree)
     (pkgs.writeShellScriptBin "sensor-live" (builtins.readFile ./sensor-live.sh))
+    # camera bring-up tooling: media-ctl/cam pipeline checks
+    # (scripts from github.com/nondescriptpointer/fairphone6-wide-camera-linux)
+    v4l-utils
     iw
     tailscale
     htop

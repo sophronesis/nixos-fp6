@@ -48,7 +48,8 @@
         -e 's/# CONFIG_NETFILTER_XT_MATCH_RECENT is not set/CONFIG_NETFILTER_XT_MATCH_RECENT=m/' \
         -e 's/# CONFIG_NETFILTER_XT_MATCH_STATE is not set/CONFIG_NETFILTER_XT_MATCH_STATE=m/' \
         -e 's/# CONFIG_NETFILTER_XT_TARGET_LOG is not set/CONFIG_NETFILTER_XT_TARGET_LOG=m/' \
-        -e 's/# CONFIG_VL53L0X_I2C is not set/CONFIG_VL53L0X_I2C=m/' \
+        -e 's/# CONFIG_VIDEO_OV13B10 is not set/CONFIG_VIDEO_OV13B10=m/' \
+        -e 's/# CONFIG_VIDEO_DW9714 is not set/CONFIG_VIDEO_DW9714=m/' \
         $src > config
 
       # symbols that do not exist in the pmOS 6.19 base config (new in 7.x) -
@@ -79,7 +80,18 @@ in
 
     allowImportFromDerivation = true;
     configfile = configfile;
-    kernelPatches = [];
+    kernelPatches = map (p: { patch = p; }) [
+      # FP6 wide camera (OmniVision OV13B10) - nondescriptpointer's port:
+      # CAMSS TFE665 ISP + CSIPHY v2.2.1 + SM7635 resources + OV13B10
+      # supplies + milos DTS with the FP6 ultra-wide node. verified to
+      # apply cleanly to v7.1.2-milos (patch --dry-run, 2026-11-25).
+      # source: github.com/nondescriptpointer/fairphone6-wide-camera-linux
+      ./patches/0001-media-qcom-camss-add-TFE665-VFE-support-for-milos.patch
+      ./patches/0002-media-qcom-camss-add-CSIPHY-v2.2.1-milos-lane-config.patch
+      ./patches/0003-media-qcom-camss-add-SM7635-resources-and-compatible.patch
+      ./patches/0004-media-ov13b10-add-OF-match-selection-API-and-supplies.patch
+      ./patches/0005-arm64-dts-qcom-milos-add-CAMSS-and-FP6-ultra-wide-ca.patch
+    ];
     modDirVersion = modDirVersion;
     src = kernelSrc;
     # Build with clang/LLVM as pmOS does - via ccache: the cache dir is

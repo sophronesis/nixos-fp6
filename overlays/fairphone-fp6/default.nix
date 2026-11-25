@@ -24,6 +24,17 @@ final: prev: {
   # ships without it (no libssc in its closure - verified 2026-11-25), so
   # force a source build with the SSC backend enabled.
   hexagonrpcd = final.callPackage ../../packages/hexagonrpc {};
+  # libcamera: OV13B10 IPA helper + sensor properties for the FP6
+  # ultra-wide camera (nondescriptpointer's patches, verified applying
+  # cleanly to nixpkgs libcamera 0.7.2 - dry-run 2026-11-25). without
+  # these the software ISP AGC never converges ("Failed to create
+  # camera sensor helper for ov13b10").
+  libcamera = prev.libcamera.overrideAttrs (old: {
+    patches = (old.patches or []) ++ [
+      ../../packages/libcamera-fp6/0003-libipa-Add-OV13B10-camera-sensor-helper.patch
+      ../../packages/libcamera-fp6/0004-libcamera-sensor-Add-OV13B10-sensor-properties.patch
+    ];
+  });
   # libssc 0.4.4 (our old packaging, resurrected from 772683c): nixpkgs
   # pins libssc 0.2.2 for their iio-sensor-proxy 3.8+patch combo, but the
   # working pairing (pmOS/alpine) is iio 3.9 + libssc 0.4.4 - on 0.2.2 the
