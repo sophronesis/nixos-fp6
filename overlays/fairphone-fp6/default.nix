@@ -24,7 +24,17 @@ final: prev: {
   # ships without it (no libssc in its closure - verified 2026-11-25), so
   # force a source build with the SSC backend enabled.
   hexagonrpcd = final.callPackage ../../packages/hexagonrpc {};
-  iio-sensor-proxy = prev.iio-sensor-proxy.overrideAttrs (old: {
+  # iio-sensor-proxy: pin the 3.9 tag archive (verified: meson_options.txt
+  # has ssc-support, meson.build depends on libssc >= 0.2.1), clear nixpkgs'
+  # patch (already in the 3.9 source), enable the SSC backend explicitly.
+  # the cache.nixos.org substitution ships without SSC (no libssc in its
+  # closure) - a source build is required.
+  iio-sensor-proxy = prev.iio-sensor-proxy.overrideAttrs (old: rec {
+    version = "3.9";
+    src = final.fetchzip {
+      url = "https://gitlab.freedesktop.org/hadess/iio-sensor-proxy/-/archive/${version}/iio-sensor-proxy-${version}.tar.gz";
+      hash = "sha256-2N/4Fp6QtAhgEzX9cHEDJhFtRsyrtZ80I2jdHdeEmxA=";
+    };
     patches = [];
     buildInputs = (old.buildInputs or []) ++ [final.libssc];
     mesonFlags = (old.mesonFlags or []) ++ ["-Dssc-support=enabled"];
