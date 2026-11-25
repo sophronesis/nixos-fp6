@@ -6,6 +6,7 @@
   libqmi,
   meson,
   ninja,
+  pkg-config,
   protobufc,
   stdenv,
 }:
