@@ -1,5 +1,5 @@
 {
-  fetchFromCodeberg,
+  fetchFromGitHub,
   glib,
   lib,
   libgudev,
@@ -15,11 +15,16 @@ stdenv.mkDerivation {
   pname = "libssc";
   version = "0.4.4";
 
-  src = fetchFromCodeberg {
-    owner = "DylanVanAssche";
+  # patched with pressure sensor support (the FP6's LPS22DF barometer:
+  # DSP registers + factory-calibrates it, but libssc had no pressure
+  # client - verified live 2026-11-25, streams ~1000 hPa). branch
+  # 'pressure' @ 73405a9 on top of upstream master 033e2a3; upstream
+  # contribution pending (codeberg MR to DylanVanAssche/libssc).
+  src = fetchFromGitHub {
+    owner = "sophronesis";
     repo = "libssc";
-    rev = "v0.4.4";
-    hash = "sha256-C9A0NtkGztSJQIkv4diGAPhZMUiIUszRNYif2yZL8nI=";
+    rev = "73405a9937983398df699d4407daf8c0a68eef56";
+    hash = "sha256-NFF4qqkq1KhA5TGN8LjSmL1yhki2NBMTZTgA/pBvjSQ=";
   };
 
   # protoc: libssc generates SSC protocol code from its .proto files at build
