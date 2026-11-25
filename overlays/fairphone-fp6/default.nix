@@ -19,19 +19,7 @@ final: prev: {
   rmtfs = final.callPackage ../../packages/qrtr/rmtfs.nix {};
   tqftpserv = final.callPackage ../../packages/qrtr/tqftpserv.nix {};
   bootmac = final.callPackage ../../packages/bootmac {};
+  # hexagonrpcd = not yet in nixpkgs; libssc + iio-sensor-proxy (3.9,
+  # SSC-enabled) already ship in nixpkgs - see the sensor provenance above
   hexagonrpcd = final.callPackage ../../packages/hexagonrpc {};
-  libssc = final.callPackage ../../packages/libssc {};
-
-  # iio-sensor-proxy 3.9 with the Qualcomm SSC backend (libssc) enabled:
-  # this is how the FP6 sensors (accel/light/prox on the ADSP sensor core)
-  # surface as IIO devices. ssc-support merged upstream in 3.9.
-  iio-sensor-proxy = prev.iio-sensor-proxy.overrideAttrs (old: rec {
-    version = "3.9";
-    src = final.fetchzip {
-      url = "https://gitlab.freedesktop.org/hadess/iio-sensor-proxy/-/archive/${version}/iio-sensor-proxy-${version}.tar.gz";
-      hash = "sha256-2N/4Fp6QtAhgEzX9cHEDJhFtRsyrtZ80I2jdHdeEmxA=";
-    };
-    buildInputs = (old.buildInputs or []) ++ [final.libssc];
-    mesonFlags = (old.mesonFlags or []) ++ ["-Dssc-support=enabled"];
-  });
 }
