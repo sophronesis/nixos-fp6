@@ -19,7 +19,14 @@ final: prev: {
   rmtfs = final.callPackage ../../packages/qrtr/rmtfs.nix {};
   tqftpserv = final.callPackage ../../packages/qrtr/tqftpserv.nix {};
   bootmac = final.callPackage ../../packages/bootmac {};
-  # hexagonrpcd = not yet in nixpkgs; libssc + iio-sensor-proxy (3.9,
-  # SSC-enabled) already ship in nixpkgs - see the sensor provenance above
+  # hexagonrpcd = not yet in nixpkgs. iio-sensor-proxy 3.9 source HAS the
+  # ssc-support option (libssc >= 0.2.1), but the cache.nixos.org build
+  # ships without it (no libssc in its closure - verified 2026-11-25), so
+  # force a source build with the SSC backend enabled.
   hexagonrpcd = final.callPackage ../../packages/hexagonrpc {};
+  iio-sensor-proxy = prev.iio-sensor-proxy.overrideAttrs (old: {
+    patches = [];
+    buildInputs = (old.buildInputs or []) ++ [final.libssc];
+    mesonFlags = (old.mesonFlags or []) ++ ["-Dssc-support=enabled"];
+  });
 }
