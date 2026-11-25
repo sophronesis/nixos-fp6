@@ -7,6 +7,7 @@
   meson,
   ninja,
   pkg-config,
+  protobuf,
   protobufc,
   stdenv,
 }:
@@ -21,7 +22,8 @@ stdenv.mkDerivation {
     hash = "sha256-C9A0NtkGztSJQIkv4diGAPhZMUiIUszRNYif2yZL8nI=";
   };
 
-  nativeBuildInputs = [meson ninja pkg-config];
+  # protoc: libssc generates SSC protocol code from its .proto files at build
+  nativeBuildInputs = [meson ninja pkg-config protobuf];
   buildInputs = [glib libgudev libqmi protobufc];
 
   meta = {
