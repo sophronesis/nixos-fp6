@@ -281,6 +281,10 @@
     wantedBy = ["multi-user.target"];
     startLimitIntervalSec = 0;
     unitConfig.RequiresMountsFor = "/var/lib/hexagonfs-fp6";
+    # the sensors PD re-parses its registry at attach and writes it back
+    # (upstream hexagonrpc issues #19/#29); android leaves the persist
+    # registry root-owned - give it to the daemon user (idempotent).
+    preStart = "${pkgs.coreutils}/bin/chown -R fastrpc:fastrpc /mnt/vendor/persist/sensors/registry || true";
     serviceConfig = {
       Type = "simple";
       User = "fastrpc";

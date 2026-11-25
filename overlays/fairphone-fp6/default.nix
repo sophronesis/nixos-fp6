@@ -40,7 +40,10 @@ final: prev: {
       hash = "sha256-2N/4Fp6QtAhgEzX9cHEDJhFtRsyrtZ80I2jdHdeEmxA=";
     };
     patches = [];
-    buildInputs = (old.buildInputs or []) ++ [final.libssc];
+    # nixpkgs pins an old libssc internally (0.2.2 - found in the closure
+    # and confirmed via ldd on-device 2026-11-25); filter it out so meson
+    # resolves the current nixpkgs libssc (0.4.4) exclusively.
+    buildInputs = builtins.filter (p: !(final.lib.hasInfix "libssc" (toString p))) (old.buildInputs or []) ++ [final.libssc];
     mesonFlags = (old.mesonFlags or []) ++ ["-Dssc-support=enabled"];
   });
 }
