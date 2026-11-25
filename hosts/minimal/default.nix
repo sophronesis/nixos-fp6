@@ -348,7 +348,20 @@
     };
   };
 
+  # terminal: force 256 colors in interactive shells - ssh sessions and
+  # the phone's terminal otherwise land on plain xterm TERM values and
+  # ncurses apps render without colors
+  programs.bash.interactiveShellInit = ''
+    export TERM=xterm-256color
+  '';
+  programs.zsh.interactiveShellInit = ''
+    export TERM=xterm-256color
+  '';
+
   environment.systemPackages = with pkgs; [
+    # live sensor panel: all five sensors + global/ground/local height
+    # (runtime band-aid from 2026-11-25 promoted to the tree)
+    (pkgs.writeShellScriptBin "sensor-live" (builtins.readFile ./sensor-live.sh))
     iw
     tailscale
     htop
