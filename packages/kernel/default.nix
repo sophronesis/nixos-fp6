@@ -47,6 +47,7 @@
         -e 's/# CONFIG_NETFILTER_XT_MATCH_RECENT is not set/CONFIG_NETFILTER_XT_MATCH_RECENT=m/' \
         -e 's/# CONFIG_NETFILTER_XT_MATCH_STATE is not set/CONFIG_NETFILTER_XT_MATCH_STATE=m/' \
         -e 's/# CONFIG_NETFILTER_XT_TARGET_LOG is not set/CONFIG_NETFILTER_XT_TARGET_LOG=m/' \
+        -e 's/# CONFIG_VL53L0X_I2C is not set/CONFIG_VL53L0X_I2C=m/' \
         $src > config
 
       # symbols that do not exist in the pmOS 6.19 base config (new in 7.x) -
