@@ -24,26 +24,29 @@ final: prev: {
   # ships without it (no libssc in its closure - verified 2026-11-25), so
   # force a source build with the SSC backend enabled.
   hexagonrpcd = final.callPackage ../../packages/hexagonrpc {};
+  # libssc 0.4.4 (our old packaging, resurrected from 772683c): nixpkgs
+  # pins libssc 0.2.2 for their iio-sensor-proxy 3.8+patch combo, but the
+  # working pairing (pmOS/alpine) is iio 3.9 + libssc 0.4.4 - on 0.2.2 the
+  # proxy's registry poll misses the accelerometer (2026-11-25, live).
+  libssc-0_4 = final.callPackage ../../packages/libssc-0_4 {};
   # authentic android vendor sensor files (from the device's own vendor_a
   # image, 2026-11-25) - served to the ADSP at /vendor/etc/sensors/* in the
   # synthesized hexagonfs tree; see packages/sensors-vendor for provenance.
   sensors-vendor = final.callPackage ../../packages/sensors-vendor {};
   # iio-sensor-proxy: pin the 3.9 tag archive (verified: meson_options.txt
   # has ssc-support, meson.build depends on libssc >= 0.2.1), clear nixpkgs'
-  # patch (already in the 3.9 source), enable the SSC backend explicitly.
-  # the cache.nixos.org substitution ships without SSC (no libssc in its
-  # closure) - a source build is required.
-  iio-sensor-proxy = prev.iio-sensor-proxy.overrideAttrs (old: rec {
+  # patch (already in the 3.9 source), enable the SSC backend explicitly,
+  # AND swap nixpkgs' libssc (0.2.2 - pinned for their 3.8+patch combo)
+  # for the real libssc 0.4.4 - the pmOS/alpine pairing. on 0.2.2 the
+  # proxy's registry-poll finds no accelerometer even with the DSP fixed
+  # (ssccli 0.4.4 reads the accel fine - proven live 2026-11-25).
+  iio-sensor-proxy = (prev.iio-sensor-proxy.override { libssc = final.libssc-0_4; }).overrideAttrs (old: rec {
     version = "3.9";
     src = final.fetchzip {
       url = "https://gitlab.freedesktop.org/hadess/iio-sensor-proxy/-/archive/${version}/iio-sensor-proxy-${version}.tar.gz";
       hash = "sha256-2N/4Fp6QtAhgEzX9cHEDJhFtRsyrtZ80I2jdHdeEmxA=";
     };
     patches = [];
-    # nixpkgs pins an old libssc internally (0.2.2 - found in the closure
-    # and confirmed via ldd on-device 2026-11-25); filter it out so meson
-    # resolves the current nixpkgs libssc (0.4.4) exclusively.
-    buildInputs = builtins.filter (p: !(final.lib.hasInfix "libssc" (toString p))) (old.buildInputs or []) ++ [final.libssc];
     mesonFlags = (old.mesonFlags or []) ++ ["-Dssc-support=enabled"];
   });
 }
