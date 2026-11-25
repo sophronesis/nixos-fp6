@@ -92,10 +92,12 @@ stdenv.mkDerivation {
     # failed -2" probe message is the better tradeoff. 2026-07-18
 
     # hexagonfs (ADSP sensor filesystem) from the newer firmware commit -
-    # consumed by hexagonrpcd-adsp-sensorspd / libssc for the sensors
+    # consumed by hexagonrpcd-adsp-sensorspd / libssc for the sensors.
+    # the "/." suffix copies the CONTENTS (GNU cp would nest the dir
+    # otherwise since dsth is pre-created by mkdir)
     dsth="$out/share/qcom/milos/Fairphone/fp6"
     mkdir -p "$dsth"
-    cp -r ${hexagonfsSrc}/hexagonfs/ "$dsth"
+    cp -r ${hexagonfsSrc}/hexagonfs/. "$dsth"
     find "$dsth" -type f -exec chmod 0644 {} \;
 
     runHook postInstall
