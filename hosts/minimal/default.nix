@@ -209,24 +209,27 @@
       Type = "simple";
       User = "fastrpc";
       Group = "fastrpc";
-      ExecStart = "${pkgs.hexagonrpcd}/bin/hexagonrpcd -f /dev/fastrpc-adsp -d adsp -R /usr/share/qcom/milos/Fairphone/fp6";
+      ExecStart = "${pkgs.hexagonrpcd}/bin/hexagonrpcd -f /dev/fastrpc-adsp -d adsp -R ${pkgs.firmware-fairphone-fp6}/share/qcom/milos/Fairphone/fp6";
       Restart = "on-failure";
       RestartSec = "5s";
     };
   };
 
   # hexagonrpcd-adsp-sensorspd: attaches the sensor process domain - this
-  # is what exposes the sensors to libssc/iio-sensor-proxy
+  # is what exposes the sensors to libssc/iio-sensor-proxy. start limit
+  # disabled: the adsp remoteproc loads async after boot and the early
+  # starts fail until it's up (hit the systemd rate limit on 2026-11-25).
   systemd.services.hexagonrpcd-adsp-sensorspd = {
     description = "Hexagonrpcd ADSP SensorPD (sensor core userspace)";
     after = ["hexagonrpcd-adsp-rootpd.service"];
     requires = ["hexagonrpcd-adsp-rootpd.service"];
     wantedBy = ["multi-user.target"];
+    startLimitIntervalSec = 0;
     serviceConfig = {
       Type = "simple";
       User = "fastrpc";
       Group = "fastrpc";
-      ExecStart = "${pkgs.hexagonrpcd}/bin/hexagonrpcd -f /dev/fastrpc-adsp -d adsp -s -R /usr/share/qcom/milos/Fairphone/fp6";
+      ExecStart = "${pkgs.hexagonrpcd}/bin/hexagonrpcd -f /dev/fastrpc-adsp -d adsp -s -R ${pkgs.firmware-fairphone-fp6}/share/qcom/milos/Fairphone/fp6";
       Restart = "on-failure";
       RestartSec = "5s";
     };
