@@ -115,6 +115,19 @@
   services.logind.settings.Login.KillUserProcesses = true;
   systemd.settings.Manager.DefaultTimeoutStopSec = "15s";
 
+  # while charging: never blank or lock the screen (2026-11-25 user request).
+  # plasma 6 powerdevil profiles live in powerdevilrc (the old
+  # powermanagementprofilesrc is migrated away). AC = plugged in; battery
+  # behavior stays at the plasma defaults.
+  environment.etc."xdg/powerdevilrc".text = ''
+    [AC][Display]
+    DimDisplay=false
+    DisplayOffTimeoutSecs=0
+    [AC][SuspendAndShutdown]
+    AutoSuspendAction=0
+    LockScreen=false
+  '';
+
   # modem/ipa wedges leave D-state kworkers that hang shutdown forever
   # (dwc3/ep1in console spam, needs 15s power-button hold). arm the SoC
   # watchdog during shutdown so a hung reboot self-resets in 2min instead.
