@@ -20,7 +20,7 @@ stdenv.mkDerivation {
     hash = "sha256-C9A0NtkGztSJQIkv4diGAPhZMUiIUszRNYif2yZL8nI=";
   };
 
-  nativeBuildInputs = [meson ninja];
+  nativeBuildInputs = [meson ninja pkg-config];
   buildInputs = [glib libgudev libqmi protobufc];
 
   meta = {
