@@ -85,7 +85,13 @@
     experimental-features = ["nix-command" "flakes"];
     max-jobs = 4;
     cores = 8;
+    # kernel ccache: share the persistent cache dir into the build sandbox
+    extra-sandbox-paths = ["/var/cache/ccache"];
   };
+  # the dir must exist at daemon start and be writable by the build users
+  systemd.tmpfiles.rules = [
+    "d /var/cache/ccache 0770 root nixbld - -"
+  ];
 
   services.openssh = {
     enable = true;

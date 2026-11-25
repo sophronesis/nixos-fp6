@@ -1,4 +1,5 @@
 {
+  ccacheStdenv,
   fetchFromGitHub,
   fetchFromGitLab,
   gzip,
@@ -81,14 +82,18 @@ in
     kernelPatches = [];
     modDirVersion = modDirVersion;
     src = kernelSrc;
-    # Build with clang/LLVM as pmOS does
+    # Build with clang/LLVM as pmOS does - via ccache: the cache dir is
+    # shared into the sandbox (hosts/minimal: extra-sandbox-paths +
+    # tmpfiles rule) and persists across generations on the SD rootfs.
+    # first patched build compiles + fills (~normal time); every later
+    # kernel change hits the cache and rebuilds in minutes.
     stdenv =
-      stdenv.override {
+      ccacheStdenv.override {
         hostPlatform =
-          stdenv.hostPlatform
+          ccacheStdenv.hostPlatform
           // {
             linux-kernel =
-              stdenv.hostPlatform.linux-kernel
+              ccacheStdenv.hostPlatform.linux-kernel
               // {
                 target = "Image.gz";
                 installTarget = "zinstall";
@@ -97,6 +102,12 @@ in
       };
     version = kernelVersion.string;
   }).overrideAttrs (oldAttrs: {
+    # ccache: hash source content, not directory paths, so the cache
+    # survives nix store-hash changes; base dir = the sandbox build root
+    CCACHE_DIR = "/var/cache/ccache";
+    CCACHE_NOHASHDIR = "1";
+    CCACHE_BASEDIR = "/build";
+    CCACHE_MAXSIZE = "10G";
     postInstall =
       (oldAttrs.postInstall or "")
       + ''
