@@ -195,6 +195,12 @@
     SUBSYSTEM=="misc", KERNEL=="fastrpc-*", OWNER="fastrpc", GROUP="fastrpc", MODE="600"
     # iio-sensor-proxy with libssc: accelerometer mount matrix (nura MR 7405)
     SUBSYSTEM=="misc", KERNEL=="fastrpc-*", ENV{ACCEL_MOUNT_MATRIX}+="-1, 0, 0; 0, -1, 0; 0, 0, -1"
+    # iio-sensor-proxy 3.9's shipped rules tag the fastrpc device only
+    # "ssc-light ssc-compass" - the ssc-accel + ssc-proximity driver tags
+    # are missing upstream, so those drivers' discover() silently skips
+    # the device (zero logs; found live 2026-11-25). without this the
+    # accelerometer and proximity never enumerate.
+    SUBSYSTEM=="misc", KERNEL=="fastrpc-adsp*", ENV{IIO_SENSOR_PROXY_TYPE}+="ssc-accel ssc-proximity"
   '';
 
   # --- hexagonfs serving tree (working-SSC-port layout) -----------------
