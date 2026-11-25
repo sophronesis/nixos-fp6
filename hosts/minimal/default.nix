@@ -197,40 +197,96 @@
     SUBSYSTEM=="misc", KERNEL=="fastrpc-*", ENV{ACCEL_MOUNT_MATRIX}+="-1, 0, 0; 0, -1, 0; 0, 0, -1"
   '';
 
+  # --- hexagonfs serving tree (working-SSC-port layout) -----------------
+  # the ADSP requests files by ABSOLUTE android path; hexagonrpcd resolves
+  # each request as <-R root>/<requested path> (verified in hexagonrpc's
+  # apps_std.c). android satisfies:
+  #   /vendor/etc/sensors/*    from its vendor image
+  #   /mnt/vendor/persist/...  from the persist partition - the PRE-PARSED
+  #                            sensor registry (android's cached parse of
+  #                            the config jsons + per-sensor calibration).
+  #                            per the working Surface-Pro-11 SSC port this
+  #                            registry REPLACES oemconfig.so, which does
+  #                            not exist on any FP6 partition (verified
+  #                            2026-11-25) and is a non-fatal request.
+  # we synthesize the same view at /var/lib/hexagonfs-fp6:
+  #   hexagonfs base (acdb/dsp/sensors/socinfo from the firmware package)
+  #   + android vendor sensor files (sensors-vendor package)
+  #   + the REAL persist bind-mounted in (live registry + calibration
+  #     writes; writable since the block-guard persist allowlist, ad2d13c)
+  # the SNS framework reads configs/registry ONLY during ADSP boot, so the
+  # tree and mounts must be up before the daemons (timing per the SP11
+  # recipe).
+  systemd.services.hexagonfs-tree = {
+    description = "Assemble the hexagonfs serving tree for the ADSP";
+    wantedBy = ["multi-user.target"];
+    before = ["hexagonrpcd-adsp-rootpd.service" "hexagonrpcd-adsp-sensorspd.service"];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      ExecStart = pkgs.writeShellScript "hexagonfs-tree" ''
+        set -euo pipefail
+        T=/var/lib/hexagonfs-fp6
+        mkdir -p $T/vendor/etc/sensors
+        # hexagonfs base - FairBlobs FP6-firmware (acdb/dsp/sensors/socinfo)
+        cp -r ${pkgs.firmware-fairphone-fp6}/share/qcom/milos/Fairphone/fp6/. $T/
+        # authentic android vendor sensor files (configs + sns_reg_config)
+        cp -r ${pkgs.sensors-vendor}/share/fp6-vendor-sensors/. $T/vendor/etc/sensors/
+      '';
+    };
+  };
+
+  # persist: the ADSP reads its pre-parsed registry here and writes
+  # calibration updates - android mounts it rw for exactly this reason.
+  # writable at the kernel level since the block-guard persist allowlist.
+  fileSystems."/mnt/vendor/persist" = {
+    device = "/dev/disk/by-partlabel/persist";
+    fsType = "ext4";
+  };
+
+  # expose the live persist inside the serving tree at the DSP's path
+  fileSystems."/var/lib/hexagonfs-fp6/mnt/vendor/persist" = {
+    device = "/mnt/vendor/persist";
+    options = ["bind"];
+    depends = ["hexagonfs-tree.service"];
+  };
+
   # hexagonrpcd-adsp-rootpd: bootstraps the ADSP root process domain.
-  # -R points at the hexagonfs (the ADSP filesystem) installed by the
-  # firmware-fairphone-fp6 package. restarts until the adsp remoteproc
-  # has finished loading its firmware (async, after boot).
+  # restart = always: the adsp remoteproc loads async after boot (early
+  # starts fail until it's up), and per the SP11 recipe the daemon may
+  # also crash on fstempfile write errors after the SNS init - sensors
+  # survive that, the daemon just keeps reconnecting.
   systemd.services.hexagonrpcd-adsp-rootpd = {
     description = "Hexagonrpcd ADSP RootPD (fastrpc ADSP bootstrap)";
-    after = ["multi-user.target"];
     wantedBy = ["multi-user.target"];
+    after = ["hexagonfs-tree.service"];
+    unitConfig.RequiresMountsFor = "/var/lib/hexagonfs-fp6";
     serviceConfig = {
       Type = "simple";
       User = "fastrpc";
       Group = "fastrpc";
-      ExecStart = "${pkgs.hexagonrpcd}/bin/hexagonrpcd -f /dev/fastrpc-adsp -d adsp -R ${pkgs.firmware-fairphone-fp6}/share/qcom/milos/Fairphone/fp6";
-      Restart = "on-failure";
+      ExecStart = "${pkgs.hexagonrpcd}/bin/hexagonrpcd -f /dev/fastrpc-adsp -d adsp -R /var/lib/hexagonfs-fp6";
+      Restart = "always";
       RestartSec = "5s";
     };
   };
 
   # hexagonrpcd-adsp-sensorspd: attaches the sensor process domain - this
   # is what exposes the sensors to libssc/iio-sensor-proxy. start limit
-  # disabled: the adsp remoteproc loads async after boot and the early
-  # starts fail until it's up (hit the systemd rate limit on 2026-11-25).
+  # disabled (async adsp load burns the budget otherwise, 2026-11-25).
   systemd.services.hexagonrpcd-adsp-sensorspd = {
     description = "Hexagonrpcd ADSP SensorPD (sensor core userspace)";
-    after = ["hexagonrpcd-adsp-rootpd.service"];
+    after = ["hexagonrpcd-adsp-rootpd.service" "hexagonfs-tree.service"];
     requires = ["hexagonrpcd-adsp-rootpd.service"];
     wantedBy = ["multi-user.target"];
     startLimitIntervalSec = 0;
+    unitConfig.RequiresMountsFor = "/var/lib/hexagonfs-fp6";
     serviceConfig = {
       Type = "simple";
       User = "fastrpc";
       Group = "fastrpc";
-      ExecStart = "${pkgs.hexagonrpcd}/bin/hexagonrpcd -f /dev/fastrpc-adsp -d adsp -s -R ${pkgs.firmware-fairphone-fp6}/share/qcom/milos/Fairphone/fp6";
-      Restart = "on-failure";
+      ExecStart = "${pkgs.hexagonrpcd}/bin/hexagonrpcd -f /dev/fastrpc-adsp -d adsp -s -R /var/lib/hexagonfs-fp6";
+      Restart = "always";
       RestartSec = "5s";
     };
   };

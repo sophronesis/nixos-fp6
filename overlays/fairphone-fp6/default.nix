@@ -24,6 +24,10 @@ final: prev: {
   # ships without it (no libssc in its closure - verified 2026-11-25), so
   # force a source build with the SSC backend enabled.
   hexagonrpcd = final.callPackage ../../packages/hexagonrpc {};
+  # authentic android vendor sensor files (from the device's own vendor_a
+  # image, 2026-11-25) - served to the ADSP at /vendor/etc/sensors/* in the
+  # synthesized hexagonfs tree; see packages/sensors-vendor for provenance.
+  sensors-vendor = final.callPackage ../../packages/sensors-vendor {};
   # iio-sensor-proxy: pin the 3.9 tag archive (verified: meson_options.txt
   # has ssc-support, meson.build depends on libssc >= 0.2.1), clear nixpkgs'
   # patch (already in the 3.9 source), enable the SSC backend explicitly.
