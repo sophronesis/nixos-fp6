@@ -5,6 +5,19 @@
   pil-squasher,
   stdenv,
 }:
+let
+  # newer firmware commit that adds the hexagonfs (ADSP sensor filesystem
+  # used by hexagonrpcd-adsp-sensorspd / libssc) - see the sensors entry in
+  # the lab log, 2026-11-25. source of the recipe: nura/pmaports MR 7405
+  # ("device-fairphone-fp6: add sensors support"), hexagonfs() function:
+  # https://gitlab.nura.eco/nura/pmaports/-/merge_requests/7405
+  hexagonfsSrc = fetchFromGitHub {
+    owner = "FairBlobs";
+    repo = "FP6-firmware";
+    rev = "63962e04b68cdba034b778c97878b97d5e1d8498";
+    hash = "sha256-lIj/VosIXrL6KFd1zwIFbpAEDru2vMAU6oOQMW2G6QQ=";
+  };
+in
 stdenv.mkDerivation {
   pname = "fp6-firmware";
   version = "cb1e77ced667a95ee637964124ff83bb0373838b";
@@ -77,6 +90,13 @@ stdenv.mkDerivation {
     # ("length greater than buffer size", fails -12, error storm at boot).
     # The controller runs its factory-flashed fw fine; the quiet "load
     # failed -2" probe message is the better tradeoff. 2026-07-18
+
+    # hexagonfs (ADSP sensor filesystem) from the newer firmware commit -
+    # consumed by hexagonrpcd-adsp-sensorspd / libssc for the sensors
+    dsth="$out/share/qcom/milos/Fairphone/fp6"
+    mkdir -p "$dsth"
+    cp -r ${hexagonfsSrc}/hexagonfs/ "$dsth"
+    find "$dsth" -type f -exec chmod 0644 {} \;
 
     runHook postInstall
   '';

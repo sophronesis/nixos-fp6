@@ -131,7 +131,7 @@
   # modem/ipa wedges leave D-state kworkers that hang shutdown forever
   # (dwc3/ep1in console spam, needs 15s power-button hold). arm the SoC
   # watchdog during shutdown so a hung reboot self-resets in 2min instead.
-  systemd.watchdog.rebootTime = "2min";
+  systemd.settings.Manager.RebootWatchdogSec = "2min";
 
   # wifi self-heal (2026-11-25): the ath11k firmware stalls silently - zero
   # journal trace, all paths dead, only a reboot recovered it (twice today).
@@ -142,6 +142,7 @@
   systemd.services.fp6-wifi-selfheal = {
     description = "FP6 wifi self-heal: bounce wlan0 when the gateway goes silent";
     after = [ "network-online.target" ];
+    wants = [ "network-online.target" ];
     wantedBy = [ "multi-user.target" ];
     path = [ pkgs.iproute2 pkgs.iputils pkgs.iw ];
     serviceConfig = {
@@ -173,6 +174,67 @@
       '';
     };
   };
+
+  # === ADSP sensor core stack (accel/gyro/light/prox via libssc) ===
+  # provenance + full blueprint: lab-log/2026-11-25-sensor-bringup-plan.md;
+  # port of nura/pmaports MR 7405 ("device-fairphone-fp6: add sensors
+  # support"). the sensors live on the ADSP sensor core, reached over
+  # fastrpc - no I2C sensor drivers, no kernel changes.
+
+  # unprivileged user the hexagonrpcd daemons run as (alpine:
+  # community/hexagonrpcd 10-fastrpc.rules)
+  users.users.fastrpc = {
+    isSystemUser = true;
+    group = "fastrpc";
+  };
+  users.groups.fastrpc = {};
+
+  # fastrpc device nodes + the accelerometer mount matrix for libssc
+  services.udev.extraRules = ''
+    # hexagonrpcd: fastrpc device access (alpine community/hexagonrpcd)
+    SUBSYSTEM=="misc", KERNEL=="fastrpc-*", OWNER="fastrpc", GROUP="fastrpc", MODE="600"
+    # iio-sensor-proxy with libssc: accelerometer mount matrix (nura MR 7405)
+    SUBSYSTEM=="misc", KERNEL=="fastrpc-*", ENV{ACCEL_MOUNT_MATRIX}+="-1, 0, 0; 0, -1, 0; 0, 0, -1"
+  '';
+
+  # hexagonrpcd-adsp-rootpd: bootstraps the ADSP root process domain.
+  # -R points at the hexagonfs (the ADSP filesystem) installed by the
+  # firmware-fairphone-fp6 package. restarts until the adsp remoteproc
+  # has finished loading its firmware (async, after boot).
+  systemd.services.hexagonrpcd-adsp-rootpd = {
+    description = "Hexagonrpcd ADSP RootPD (fastrpc ADSP bootstrap)";
+    after = ["multi-user.target"];
+    wantedBy = ["multi-user.target"];
+    serviceConfig = {
+      Type = "simple";
+      User = "fastrpc";
+      Group = "fastrpc";
+      ExecStart = "${pkgs.hexagonrpcd}/bin/hexagonrpcd -f /dev/fastrpc-adsp -d adsp -R /usr/share/qcom/milos/Fairphone/fp6";
+      Restart = "on-failure";
+      RestartSec = "5s";
+    };
+  };
+
+  # hexagonrpcd-adsp-sensorspd: attaches the sensor process domain - this
+  # is what exposes the sensors to libssc/iio-sensor-proxy
+  systemd.services.hexagonrpcd-adsp-sensorspd = {
+    description = "Hexagonrpcd ADSP SensorPD (sensor core userspace)";
+    after = ["hexagonrpcd-adsp-rootpd.service"];
+    requires = ["hexagonrpcd-adsp-rootpd.service"];
+    wantedBy = ["multi-user.target"];
+    serviceConfig = {
+      Type = "simple";
+      User = "fastrpc";
+      Group = "fastrpc";
+      ExecStart = "${pkgs.hexagonrpcd}/bin/hexagonrpcd -f /dev/fastrpc-adsp -d adsp -s -R /usr/share/qcom/milos/Fairphone/fp6";
+      Restart = "on-failure";
+      RestartSec = "5s";
+    };
+  };
+
+  # exposes the sensors as IIO (orientation + ambient light) for plasma.
+  # package = the overlay's SSC-enabled iio-sensor-proxy 3.9
+  hardware.sensor.iio.enable = true;
 
   # no auto-suspend: a suspended phone drops off usb+wifi mid-build and only
   # a physical cable replug brings the gadget back (2026-11-24, twice, both
