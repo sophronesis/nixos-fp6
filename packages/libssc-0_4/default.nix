@@ -24,7 +24,10 @@ stdenv.mkDerivation {
 
   # protoc: libssc generates SSC protocol code from its .proto files at build
   nativeBuildInputs = [meson ninja pkg-config protobuf];
-  buildInputs = [glib libgudev libqmi protobufc];
+  buildInputs = [glib libgudev protobufc];
+  # libssc.pc Requires qmi-glib - consumers (iio-sensor-proxy) need it on
+  # their pkg-config path or meson dies with "Package 'qmi-glib' not found"
+  propagatedBuildInputs = [libqmi];
 
   meta = {
     description = "Library to expose Qualcomm Sensor Core sensors";
