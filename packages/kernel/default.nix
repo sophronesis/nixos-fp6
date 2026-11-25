@@ -1,5 +1,4 @@
 {
-  ccacheStdenv,
   fetchFromGitLab,
   fetchgit,
   gzip,
@@ -86,18 +85,20 @@ in
     configfile = configfile;
     modDirVersion = modDirVersion;
     src = kernelSrc;
-    # Build with clang/LLVM as pmOS does - via ccache: the cache dir is
-    # shared into the sandbox (hosts/minimal: extra-sandbox-paths +
-    # tmpfiles rule) and persists across generations on the SD rootfs.
-    # first patched build compiles + fills (~normal time); every later
-    # kernel change hits the cache and rebuilds in minutes.
+    # Build with clang/LLVM as pmOS does.
+    # NOTE: ccacheStdenv was tried here (2026-11-25) and BROKE the build:
+    # the kernel's Kconfig assembler probe (scripts/Kconfig.include
+    # as-instr) fails through the ccache wrapper with "unknown assembler
+    # invoked". plain stdenv builds the kernel fine in ~20-30 min on the
+    # mac M4. revisit ccache with CCACHEprefix or a kconfig-safe wrapper
+    # if kernel iteration time becomes the bottleneck again.
     stdenv =
-      ccacheStdenv.override {
+      stdenv.override {
         hostPlatform =
-          ccacheStdenv.hostPlatform
+          stdenv.hostPlatform
           // {
             linux-kernel =
-              ccacheStdenv.hostPlatform.linux-kernel
+              stdenv.hostPlatform.linux-kernel
               // {
                 target = "Image.gz";
                 installTarget = "zinstall";
@@ -106,12 +107,6 @@ in
       };
     version = kernelVersion.string;
   }).overrideAttrs (oldAttrs: {
-    # ccache: hash source content, not directory paths, so the cache
-    # survives nix store-hash changes; base dir = the sandbox build root
-    CCACHE_DIR = "/var/cache/ccache";
-    CCACHE_NOHASHDIR = "1";
-    CCACHE_BASEDIR = "/build";
-    CCACHE_MAXSIZE = "10G";
     postInstall =
       (oldAttrs.postInstall or "")
       + ''
