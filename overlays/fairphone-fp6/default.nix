@@ -29,12 +29,6 @@ final: prev: {
   # cleanly to nixpkgs libcamera 0.7.2 - dry-run 2026-11-25). without
   # these the software ISP AGC never converges ("Failed to create
   # camera sensor helper for ov13b10").
-  libcamera = prev.libcamera.overrideAttrs (old: {
-    patches = (old.patches or []) ++ [
-      ../../packages/libcamera-fp6/0003-libipa-Add-OV13B10-camera-sensor-helper.patch
-      ../../packages/libcamera-fp6/0004-libcamera-sensor-Add-OV13B10-sensor-properties.patch
-    ];
-  });
   # gjs 1.86.0 (aarch64): the CommandLine test trips a GC-timing trap in
   # the build VM - 54/55 subtests pass, the failure is persistent (two
   # consecutive builds), and the aarch64 output is not on the binary

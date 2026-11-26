@@ -377,7 +377,6 @@
     (pkgs.writeShellScriptBin "sensor-live" (builtins.readFile ./sensor-live.sh))
     # camera bring-up tooling: media-ctl/cam pipeline checks
     # (scripts from github.com/nondescriptpointer/fairphone6-wide-camera-linux)
-    v4l-utils
     iw
     tailscale
     htop
