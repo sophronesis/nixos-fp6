@@ -109,6 +109,15 @@ in
     CCACHE_DIR = "/var/cache/ccache";
     CCACHE_NOHASHDIR = "1";
     CCACHE_MAXSIZE = "10G";
+    # ccache cross-build hit test (2026-11-26): one appended comment line
+    # to kernel/exit.c = exactly one changed compile unit; every other
+    # object should come from the warm cache. the drv env change forces
+    # the kernel to rebuild through ccache end-to-end.
+    postPatch =
+      (oldAttrs.postPatch or "")
+      + ''
+        echo "/* CCACHE-HIT-TEST 2026-11-26 */" >> kernel/exit.c
+      '';
     postConfigure =
       (oldAttrs.postConfigure or "")
       + ''
