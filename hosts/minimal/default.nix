@@ -92,6 +92,15 @@
   # line on gen-13 - that is what killed the first ccwrap build with
   # "ccache: error: Permission denied"). nix.extraOptions renders
   # verbatim and actually works.
+  # on-device builds: 8GB RAM + full-throttle compiles OOM-killed
+  # plasmashell mid-toplevel-build (2026-11-26) - zram swap absorbs the
+  # spikes (runtime stopgap was manual zramctl; this is the declarative
+  # version, active from gen-14)
+  zramSwap = {
+    enable = true;
+    memoryPercent = 50;
+  };
+
   nix.extraOptions = ''
     extra-sandbox-paths = /var/cache/ccache
   '';
