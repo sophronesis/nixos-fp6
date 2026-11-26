@@ -1,0 +1,43 @@
+From 02cc576464bb8c53489d59e8609cd8546cca8242 Mon Sep 17 00:00:00 2001
+From: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+Date: Sun, 16 Aug 2026 20:23:16 +0200
+Subject: [PATCH] media: qcom: camss: csiphy: do not derive the timer clock
+ from C-PHY rates
+
+The link_freq/4 minimum models the D-PHY DDR clock. In C-PHY mode the
+settle timing comes from the per-data-rate register table and downstream
+runs the csiphy timer at a fixed rate for every symbol rate; deriving a
+floor from the 1.2 GHz link frequency rejects the milos timer clock
+(max 268.8 MHz) for links the PHY handles fine. Use the highest
+supported rate in C-PHY mode, matching downstream behavior.
+
+Assisted-by: Claude:claude-fable-5
+---
+ drivers/media/platform/qcom/camss/camss-csiphy.c | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/media/platform/qcom/camss/camss-csiphy.c b/drivers/media/platform/qcom/camss/camss-csiphy.c
+index a136cd27880..03e34f02a9f 100644
+--- a/drivers/media/platform/qcom/camss/camss-csiphy.c
++++ b/drivers/media/platform/qcom/camss/camss-csiphy.c
+@@ -154,7 +154,16 @@ static int csiphy_set_clock_rates(struct csiphy_device *csiphy)
+ 		struct camss_clock *clock = &csiphy->clock[i];
+ 
+ 		if (csiphy->rate_set[i]) {
+-			u64 min_rate = link_freq / 4;
++			/*
++			 * The link_freq / 4 floor models the D-PHY DDR clock.
++			 * In C-PHY mode settle timing is programmed through
++			 * the per-data-rate register table instead, and the
++			 * timer clock runs at a fixed rate regardless of the
++			 * symbol rate - requesting symbol-rate-derived
++			 * frequencies here rejects links the PHY handles
++			 * fine. Fall through to the highest supported rate.
++			 */
++			u64 min_rate = cphy ? 0 : link_freq / 4;
+ 			long round_rate;
+ 
+ 			camss_add_clock_margin(&min_rate);
+-- 
+2.56.0
+

@@ -1,0 +1,32 @@
+From dd37f3b966e743dfc7fc002ea8ec679839fda944 Mon Sep 17 00:00:00 2001
+From: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+Date: Sun, 16 Aug 2026 19:34:56 +0200
+Subject: [PATCH] media: qcom: camss: csid-340: select the PHY type from the
+ endpoint config
+
+The C-PHY series wires csid->phy.phy_sel into the RX config only for
+csid-gen2. The TFE-class CSID (csid-340 ops, used by milos/TFE665)
+defines CSI2_RX_CFG0_PHY_TYPE_SEL but never writes it, leaving the
+receiver in D-PHY mode regardless of the CSIPHY configuration. Program
+it from the same phy_sel the link-setup already derives.
+
+Assisted-by: Claude:claude-fable-5
+---
+ drivers/media/platform/qcom/camss/camss-csid-340.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/drivers/media/platform/qcom/camss/camss-csid-340.c b/drivers/media/platform/qcom/camss/camss-csid-340.c
+index eca3f07b8a8..9a5a6710c0c 100644
+--- a/drivers/media/platform/qcom/camss/camss-csid-340.c
++++ b/drivers/media/platform/qcom/camss/camss-csid-340.c
+@@ -77,6 +77,7 @@ static void __csid_configure_rx(struct csid_device *csid, struct csid_phy_config
+ 	val |= FIELD_PREP(CSI2_RX_CFG0_DLX_INPUT_SEL_MASK, phy->lane_assign);
+ 	val |= FIELD_PREP(CSI2_RX_CFG0_PHY_NUM_SEL_MASK,
+ 			  phy->csiphy_id + CSI2_RX_CFG0_PHY_NUM_SEL_BASE_IDX);
++	val |= FIELD_PREP(CSI2_RX_CFG0_PHY_TYPE_SEL, phy->phy_sel);
+ 	writel_relaxed(val, csid->base + CSID_CSI2_RX_CFG0);
+ 
+ 	val = CSI2_RX_CFG1_PACKET_ECC_CORRECTION_EN;
+-- 
+2.56.0
+
