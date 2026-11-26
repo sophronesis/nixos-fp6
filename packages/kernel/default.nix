@@ -1,5 +1,5 @@
 {
-  ccacheStdenv,
+  ccache,
   fetchFromGitHub,
   fetchFromGitLab,
   gzip,
@@ -83,17 +83,18 @@ in
     modDirVersion = modDirVersion;
     src = kernelSrc;
     # Build with clang/LLVM as pmOS does - via ccache: the cache dir is
-    # shared into the sandbox (hosts/minimal: extra-sandbox-paths +
-    # tmpfiles rule) and persists across generations on the SD rootfs.
-    # first patched build compiles + fills (~normal time); every later
-    # kernel change hits the cache and rebuilds in minutes.
+    # ccache via the ccwrap dispatcher (see overrideAttrs): the probe
+    # problem is that ccache swallows the assembler banner STDOUT that
+    # scripts/as-version.sh parses, so NO ccache invocation may serve a
+    # kconfig probe. the wrapper bypasses ccache for probe-shaped
+    # invocations and dispatches everything else through the cache.
     stdenv =
-      ccacheStdenv.override {
+      stdenv.override {
         hostPlatform =
-          ccacheStdenv.hostPlatform
+          stdenv.hostPlatform
           // {
             linux-kernel =
-              ccacheStdenv.hostPlatform.linux-kernel
+              stdenv.hostPlatform.linux-kernel
               // {
                 target = "Image.gz";
                 installTarget = "zinstall";
@@ -103,11 +104,49 @@ in
     version = kernelVersion.string;
   }).overrideAttrs (oldAttrs: {
     # ccache: hash source content, not directory paths, so the cache
-    # survives nix store-hash changes; base dir = the sandbox build root
+    # survives nix store-hash changes.
+    nativeBuildInputs = (oldAttrs.nativeBuildInputs or []) ++ [ ccache ];
     CCACHE_DIR = "/var/cache/ccache";
     CCACHE_NOHASHDIR = "1";
-    CCACHE_BASEDIR = "/build";
     CCACHE_MAXSIZE = "10G";
+    postConfigure =
+      (oldAttrs.postConfigure or "")
+      + ''
+        # pre-generate include/config/auto.conf on the plain compiler so
+        # the build phase's implicit syncconfig never runs through ccache
+        make "''${makeFlags[@]}" syncconfig
+      '';
+    preBuild =
+      (oldAttrs.preBuild or "")
+      + ''
+        cat > "$NIX_BUILD_TOP/ccwrap" <<'CCWRAP'
+#!/bin/sh
+if [ ! -e /tmp/ccwrap-debug.txt ]; then
+  {
+    id
+    echo "HOME=$HOME"
+    echo "CCACHE_DIR=$CCACHE_DIR"
+    umask
+    ls -ldn /var/cache/ccache
+    touch /var/cache/ccache/probe && echo probe-touch-ok || echo probe-touch-FAIL
+  } > /tmp/ccwrap-debug.txt 2>&1
+fi
+export HOME="$NIX_BUILD_TOP/home"
+mkdir -p "$HOME"
+export CCACHE_DIR=/var/cache/ccache
+export CCACHE_UMASK=002
+export CCACHE_LOGFILE=/tmp/ccache-trace.log
+for a in "$@"; do
+  case "$a" in
+    -Wa,--version|--version|/dev/null|-) exec gcc "$@" ;;
+  esac
+done
+exec ccache gcc "$@"
+CCWRAP
+        chmod +x "$NIX_BUILD_TOP/ccwrap"
+        export CCACHE_BASEDIR="$NIX_BUILD_TOP"
+        makeFlagsArray+=(CC="$NIX_BUILD_TOP/ccwrap")
+      '';
     postInstall =
       (oldAttrs.postInstall or "")
       + ''
