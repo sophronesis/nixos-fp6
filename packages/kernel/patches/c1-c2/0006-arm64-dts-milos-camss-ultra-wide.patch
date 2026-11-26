@@ -1,26 +1,18 @@
-From 6917ede5303c91e3e6b7f35139b031d2f4e9a28f Mon Sep 17 00:00:00 2001
-From: nondescriptpointer <public@nondescriptpointer.com>
-Date: Tue, 21 Jul 2026 16:36:01 +0000
-Subject: [PATCH] arm64: dts: qcom: milos: add CAMSS and FP6 ultra-wide camera
+From 14a5d03998baefeb251f1cf93fc0d14368e7b393 Mon Sep 17 00:00:00 2001
+From: rebase <r@l>
+Date: Thu, 26 Nov 2026 22:50:45 +0100
+Subject: [PATCH 6/7] 0017
 
-Add the camss@ac13000 node (regs, IRQs, clocks, interconnects, IOMMUs,
-GDSC, CSI ports) and MCLK1/reset pinctrl to milos.dtsi, and on the
-Fairphone 6 enable the OV13B10 ultra-wide sensor at cci0_i2c1 (CSIPHY1,
-data-lanes <0 1 2 3>, MCLK1 19.2 MHz, 560 MHz link freq), its DW9714/
-AW86017 focus VCM at 0x0c with lens-focus link, plus orientation and
-rotation.
-
-(cherry picked from commit c5167437e9b0e3052bff23d6b6bd9baeb95cbafb)
 ---
  .../boot/dts/qcom/milos-fairphone-fp6.dts     |  71 ++++++++-
  arch/arm64/boot/dts/qcom/milos.dtsi           | 137 ++++++++++++++++++
  2 files changed, 206 insertions(+), 2 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts b/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts
-index 345e6a3ad9f..0466305c621 100644
+index e5944a1..d620ece 100644
 --- a/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts
 +++ b/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts
-@@ -119,6 +119,8 @@
+@@ -119,6 +119,8 @@ vreg_uw_dvdd: regulator-uw-dvdd {
  		regulator-min-microvolt = <1200000>;
  		regulator-max-microvolt = <1200000>;
  		startup-delay-us = <100>;
@@ -29,7 +21,7 @@ index 345e6a3ad9f..0466305c621 100644
  
  		gpio = <&tlmm 28 GPIO_ACTIVE_HIGH>;
  		enable-active-high;
-@@ -648,8 +650,17 @@
+@@ -651,8 +653,17 @@ eeprom@50 {
  
  
  &cci0_i2c1 {
@@ -49,7 +41,7 @@ index 345e6a3ad9f..0466305c621 100644
  
  	eeprom@52 {
  		compatible = "puya,p24c128f", "atmel,24c128";
-@@ -657,6 +668,58 @@
+@@ -660,6 +671,58 @@ eeprom@52 {
  		vcc-supply = <&vreg_l6p>;
  		read-only;
  	};
@@ -108,7 +100,7 @@ index 345e6a3ad9f..0466305c621 100644
  };
  
  &cci1 {
-@@ -787,6 +850,8 @@
+@@ -790,6 +853,8 @@ vreg_l4p: ldo4 {
  				regulator-name = "vreg_l4p";
  				regulator-min-microvolt = <2700000>;
  				regulator-max-microvolt = <2900000>;
@@ -117,7 +109,7 @@ index 345e6a3ad9f..0466305c621 100644
  			};
  
  			vreg_l5p: ldo5 {
-@@ -799,6 +864,8 @@
+@@ -802,6 +867,8 @@ vreg_l6p: ldo6 {
  				regulator-name = "vreg_l6p";
  				regulator-min-microvolt = <1700000>;
  				regulator-max-microvolt = <1896000>;
@@ -127,10 +119,10 @@ index 345e6a3ad9f..0466305c621 100644
  
  			vreg_l7p: ldo7 {
 diff --git a/arch/arm64/boot/dts/qcom/milos.dtsi b/arch/arm64/boot/dts/qcom/milos.dtsi
-index 004a64b9300..4297d34d2f4 100644
+index 288e0e6..3693140 100644
 --- a/arch/arm64/boot/dts/qcom/milos.dtsi
 +++ b/arch/arm64/boot/dts/qcom/milos.dtsi
-@@ -2609,6 +2609,7 @@
+@@ -2277,6 +2277,7 @@ ports {
  				port@0 {
  					reg = <0>;
  
@@ -138,7 +130,7 @@ index 004a64b9300..4297d34d2f4 100644
  					usb_1_dwc3_hs: endpoint {
  					};
  				};
-@@ -2805,6 +2806,121 @@
+@@ -2463,6 +2464,121 @@ camcc: clock-controller@adb0000 {
  			#power-domain-cells = <1>;
  		};
  
@@ -260,7 +252,7 @@ index 004a64b9300..4297d34d2f4 100644
  		mdss: display-subsystem@ae00000 {
  			compatible = "qcom,milos-mdss";
  			reg = <0x0 0x0ae00000 0x0 0x1000>;
-@@ -3251,6 +3367,27 @@
+@@ -2909,6 +3025,27 @@ data-pins {
  				};
  			};
  

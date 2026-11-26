@@ -1,26 +1,17 @@
-From 02cc576464bb8c53489d59e8609cd8546cca8242 Mon Sep 17 00:00:00 2001
-From: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
-Date: Sun, 16 Aug 2026 20:23:16 +0200
-Subject: [PATCH] media: qcom: camss: csiphy: do not derive the timer clock
- from C-PHY rates
+From 29836aa71e9ecb3a44a59123be718383fdbdc611 Mon Sep 17 00:00:00 2001
+From: rebase <r@l>
+Date: Thu, 26 Nov 2026 22:50:44 +0100
+Subject: [PATCH 4/7] 0015
 
-The link_freq/4 minimum models the D-PHY DDR clock. In C-PHY mode the
-settle timing comes from the per-data-rate register table and downstream
-runs the csiphy timer at a fixed rate for every symbol rate; deriving a
-floor from the 1.2 GHz link frequency rejects the milos timer clock
-(max 268.8 MHz) for links the PHY handles fine. Use the highest
-supported rate in C-PHY mode, matching downstream behavior.
-
-Assisted-by: Claude:claude-fable-5
 ---
  drivers/media/platform/qcom/camss/camss-csiphy.c | 11 ++++++++++-
  1 file changed, 10 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/media/platform/qcom/camss/camss-csiphy.c b/drivers/media/platform/qcom/camss/camss-csiphy.c
-index a136cd27880..03e34f02a9f 100644
+index 78a1b56..c98b251 100644
 --- a/drivers/media/platform/qcom/camss/camss-csiphy.c
 +++ b/drivers/media/platform/qcom/camss/camss-csiphy.c
-@@ -154,7 +154,16 @@ static int csiphy_set_clock_rates(struct csiphy_device *csiphy)
+@@ -153,7 +153,16 @@ static int csiphy_set_clock_rates(struct csiphy_device *csiphy)
  		struct camss_clock *clock = &csiphy->clock[i];
  
  		if (csiphy->rate_set[i]) {

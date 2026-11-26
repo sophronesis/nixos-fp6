@@ -1,23 +1,15 @@
-From 19670643be99e1be98812cbd4327452befbdb811 Mon Sep 17 00:00:00 2001
-From: nondescriptpointer <public@nondescriptpointer.com>
-Date: Tue, 21 Jul 2026 16:36:01 +0000
-Subject: [PATCH] media: qcom: camss: add milos (SM7635) resources and
- compatible
+From 11610071fd85badd043a2a23f11133801dd58459 Mon Sep 17 00:00:00 2001
+From: rebase <r@l>
+Date: Thu, 26 Nov 2026 22:50:43 +0100
+Subject: [PATCH 1/7] 0001 camss milos resources+compatibles
 
-Describe the milos CAMSS complex: 4 CSIPHY, 3 CSID (reusing the gen2 RDI
-ops), 3 TFE665, their clocks, interconnects and power domains, and add
-the qcom,milos-camss compatible. The soc_ahb clock (CAM_CC_SOC_AHB_CLK)
-gates the register-access AHB bus and is required for the ISP to be
-reachable at all.
-
-(cherry picked from commit a5e461bad49fb1ea7d7b52a690c5b08f066ae9a9)
 ---
  drivers/media/platform/qcom/camss/camss.c | 123 ++++++++++++++++++++++
  drivers/media/platform/qcom/camss/camss.h |   1 +
  2 files changed, 124 insertions(+)
 
 diff --git a/drivers/media/platform/qcom/camss/camss.c b/drivers/media/platform/qcom/camss/camss.c
-index 2123f6388e3..738b3d09bab 100644
+index 9335636..84f2b05 100644
 --- a/drivers/media/platform/qcom/camss/camss.c
 +++ b/drivers/media/platform/qcom/camss/camss.c
 @@ -820,6 +820,116 @@ static const struct resources_icc icc_res_2290[] = {
@@ -137,7 +129,7 @@ index 2123f6388e3..738b3d09bab 100644
  static const struct camss_subdev_resources csiphy_res_660[] = {
  	/* CSIPHY0 */
  	{
-@@ -5553,6 +5663,18 @@ static const struct camss_resources msm8996_resources = {
+@@ -5148,6 +5258,18 @@ static const struct camss_resources msm8996_resources = {
  	.vfe_num = ARRAY_SIZE(vfe_res_8x96),
  };
  
@@ -156,7 +148,7 @@ index 2123f6388e3..738b3d09bab 100644
  static const struct camss_resources qcm2290_resources = {
  	.version = CAMSS_2290,
  	.csiphy_res = csiphy_res_2290,
-@@ -5745,6 +5867,7 @@ static const struct of_device_id camss_dt_match[] = {
+@@ -5321,6 +5443,7 @@ static const struct of_device_id camss_dt_match[] = {
  	{ .compatible = "qcom,msm8953-camss", .data = &msm8953_resources },
  	{ .compatible = "qcom,msm8996-camss", .data = &msm8996_resources },
  	{ .compatible = "qcom,qcm2290-camss", .data = &qcm2290_resources },
@@ -165,17 +157,17 @@ index 2123f6388e3..738b3d09bab 100644
  	{ .compatible = "qcom,sa8775p-camss", .data = &sa8775p_resources },
  	{ .compatible = "qcom,sc7280-camss", .data = &sc7280_resources },
 diff --git a/drivers/media/platform/qcom/camss/camss.h b/drivers/media/platform/qcom/camss/camss.h
-index 93d691c8ac6..a8abcc33c7c 100644
+index 6d04841..618188e 100644
 --- a/drivers/media/platform/qcom/camss/camss.h
 +++ b/drivers/media/platform/qcom/camss/camss.h
-@@ -82,6 +82,7 @@ enum pm_domain {
+@@ -80,6 +80,7 @@ enum pm_domain {
  enum camss_version {
  	CAMSS_660,
  	CAMSS_2290,
 +	CAMSS_MILOS,
  	CAMSS_6150,
- 	CAMSS_6350,
  	CAMSS_7280,
+ 	CAMSS_8x16,
 -- 
 2.56.0
 

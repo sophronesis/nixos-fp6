@@ -81,23 +81,21 @@ in
 
     allowImportFromDerivation = true;
     configfile = configfile;
-    # batch C1+C2 - Catcrafts combined-stable commits onto 7.1.2 (2026-11-26):
-    # camera platform + FP6 ultra-wide (D-PHY path). the 6 conflicting
-    # C-PHY patches are deferred in patches/c1-c2-deferred/ - needed for
-    # the main camera later, resolved against 7.1.2 in a follow-up batch.
+    # batch C1+C2 - Catcrafts commits REBASED onto the 7.1.2 source with git
+    # (2026-11-26): camera platform + FP6 ultra-wide (D-PHY path). the 7
+    # patches apply at fuzz 0 - they were regenerated from a resolved
+    # git series (0003's version-switch case re-anchored to the 7.1.2
+    # switch - our file lacks the sm6350 case the original assumed).
+    # deferred: 11 C-PHY patches in patches/c1-c2-deferred/ - main-camera
+    # territory, follow-up batch.
     kernelPatches = map (p: { patch = p; }) [
-      ./patches/c1-c2/0001-media-qcom-camss-add-milos-SM7635-resources-and-comp.patch
-      ./patches/c1-c2/0002-media-qcom-camss-add-TFE665-VFE-support-for-milos.patch
-      ./patches/c1-c2/0003-media-qcom-camss-add-CSIPHY-v2.2.1-milos-lane-config.patch
-      ./patches/c1-c2/0004-media-qcom-camss-csiphy-Introduce-PHY-configuration.patch
-      ./patches/c1-c2/0005-media-qcom-camss-csiphy-3ph-Fix-lane-mask-calculatio.patch
-      ./patches/c1-c2/0007-media-qcom-camss-Prepare-CSID-for-C-PHY-support.patch
-      ./patches/c1-c2/0011-media-qcom-camss-Account-for-C-PHY-when-calculating-.patch
-      ./patches/c1-c2/0012-media-qcom-camss-Enable-C-PHY-where-available.patch
-      ./patches/c1-c2/0015-media-qcom-camss-csiphy-do-not-derive-the-timer-cloc.patch
-      ./patches/c1-c2/0016-media-qcom-camss-csid-340-select-the-PHY-type-from-t.patch
-      ./patches/c1-c2/0017-arm64-dts-qcom-milos-add-CAMSS-and-FP6-ultra-wide-ca.patch
-      ./patches/c1-c2/0018-media-ov13b10-OF-match-selection-API-disable-broken-.patch
+      ./patches/c1-c2/0001-camss-milos-resources-compatibles.patch
+      ./patches/c1-c2/0002-camss-tfe665-vfe.patch
+      ./patches/c1-c2/0003-camss-csiphy-v2.2.1-milos-lane-config.patch
+      ./patches/c1-c2/0004-camss-csiphy-timer-clock-fix.patch
+      ./patches/c1-c2/0005-camss-csid-phy-type-from-endpoint.patch
+      ./patches/c1-c2/0006-arm64-dts-milos-camss-ultra-wide.patch
+      ./patches/c1-c2/0007-media-ov13b10-of-match-fix.patch
     ];
     modDirVersion = modDirVersion;
     src = kernelSrc;

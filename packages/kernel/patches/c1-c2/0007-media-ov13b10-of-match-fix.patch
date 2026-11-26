@@ -1,24 +1,17 @@
-From d25cdd34f66451130af0611fd7602c04b3c09dff Mon Sep 17 00:00:00 2001
-From: nondescriptpointer <public@nondescriptpointer.com>
-Date: Tue, 21 Jul 2026 16:36:01 +0000
-Subject: [PATCH] media: ov13b10: OF match, selection API, disable broken
- binned modes
+From 688a45e7e98cd48b83b8121268149cca6b12fcf4 Mon Sep 17 00:00:00 2001
+From: rebase <r@l>
+Date: Thu, 26 Nov 2026 22:50:45 +0100
+Subject: [PATCH 7/7] 0018
 
-Add an OF device-id table so the driver probes from DT (it was ACPI-only),
-implement the V4L2 selection API (crop/native rectangles) that libcamera
-needs, and disable the 2x2-binned modes (2080x1170, 2104x1560) which
-produce garbled geometry on the milos CAMSS path.
-
-(cherry picked from commit 60949a96a4361b97edb29eb1599beef26df2bace)
 ---
  drivers/media/i2c/ov13b10.c | 77 +++++++++++++++++++++++++------------
  1 file changed, 53 insertions(+), 24 deletions(-)
 
 diff --git a/drivers/media/i2c/ov13b10.c b/drivers/media/i2c/ov13b10.c
-index b0d34141a13..73a8e2e15ed 100644
+index 5421874..5ffbc74 100644
 --- a/drivers/media/i2c/ov13b10.c
 +++ b/drivers/media/i2c/ov13b10.c
-@@ -65,6 +65,19 @@
+@@ -64,6 +64,19 @@
  #define OV13B10_DGTL_GAIN_H_SHIFT	10
  #define OV13B10_DGTL_GAIN_H_MASK	0x3
  
@@ -38,7 +31,7 @@ index b0d34141a13..73a8e2e15ed 100644
  /* Test Pattern Control */
  #define OV13B10_REG_TEST_PATTERN	0x5080
  #define OV13B10_TEST_PATTERN_ENABLE	BIT(7)
-@@ -645,30 +658,14 @@ static const struct ov13b10_mode supported_4_lanes_modes[] = {
+@@ -644,30 +657,14 @@ static const struct ov13b10_mode supported_4_lanes_modes[] = {
  		},
  		.link_freq_index = OV13B10_LINK_FREQ_INDEX_0,
  	},
@@ -77,7 +70,7 @@ index b0d34141a13..73a8e2e15ed 100644
  	{
  		.width = 1364,
  		.height = 768,
-@@ -1338,10 +1335,35 @@ static const struct v4l2_subdev_video_ops ov13b10_video_ops = {
+@@ -1334,10 +1331,35 @@ static const struct v4l2_subdev_video_ops ov13b10_video_ops = {
  	.s_stream = ov13b10_set_stream,
  };
  
@@ -113,7 +106,7 @@ index b0d34141a13..73a8e2e15ed 100644
  	.enum_frame_size = ov13b10_enum_frame_size,
  };
  
-@@ -1705,11 +1727,18 @@ static const struct acpi_device_id ov13b10_acpi_ids[] = {
+@@ -1700,11 +1722,18 @@ static const struct acpi_device_id ov13b10_acpi_ids[] = {
  MODULE_DEVICE_TABLE(acpi, ov13b10_acpi_ids);
  #endif
  
