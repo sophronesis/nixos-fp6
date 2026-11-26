@@ -132,7 +132,6 @@ in
     nativeBuildInputs = (oldAttrs.nativeBuildInputs or []) ++ [ ccache ];
     CCACHE_DIR = "/var/cache/ccache";
     CCACHE_NOHASHDIR = "1";
-    CCACHE_BASEDIR = "/build";
     CCACHE_MAXSIZE = "10G";
     postConfigure =
       (oldAttrs.postConfigure or "")
@@ -167,7 +166,13 @@ in
         # holds regardless of how many times make decides to re-run its
         # kconfig passes (observed: syncconfig re-ran in the build phase
         # even with auto.conf pre-generated in postConfigure).
-        cat > /build/ccwrap <<'CCWRAP'
+        #
+        # the wrapper lives in $NIX_BUILD_TOP, NOT /build: with
+        # --option sandbox false (used while the running gen-12 daemon
+        # lacks extra-sandbox-paths) there is no /build mount - the real
+        # build dir is /nix/var/nix/builds/nix-NNN. NIX_BUILD_TOP points
+        # at the actual build dir in every mode.
+        cat > "$NIX_BUILD_TOP/ccwrap" <<'CCWRAP'
 #!/bin/sh
 for a in "$@"; do
   case "$a" in
@@ -176,8 +181,10 @@ for a in "$@"; do
 done
 exec ccache gcc "$@"
 CCWRAP
-        chmod +x /build/ccwrap
-        makeFlagsArray+=(CC="/build/ccwrap")
+        chmod +x "$NIX_BUILD_TOP/ccwrap"
+        # basedir at runtime too (the /build attr variant is sandbox-only)
+        export CCACHE_BASEDIR="$NIX_BUILD_TOP"
+        makeFlagsArray+=(CC="$NIX_BUILD_TOP/ccwrap")
       '';
     postInstall =
       (oldAttrs.postInstall or "")
