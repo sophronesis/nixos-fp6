@@ -174,6 +174,22 @@ in
         # at the actual build dir in every mode.
         cat > "$NIX_BUILD_TOP/ccwrap" <<'CCWRAP'
 #!/bin/sh
+if [ ! -e /tmp/ccwrap-debug.txt ]; then
+  {
+    id
+    echo "HOME=$HOME"
+    echo "CCACHE_DIR=$CCACHE_DIR"
+    echo "CCACHE_UMASK=$CCACHE_UMASK"
+    umask
+    ls -ldn /var/cache/ccache
+    touch /var/cache/ccache/probe && echo probe-touch-ok || echo probe-touch-FAIL
+  } > /tmp/ccwrap-debug.txt 2>&1
+fi
+export HOME="$NIX_BUILD_TOP/home"
+mkdir -p "$HOME"
+export CCACHE_DIR=/var/cache/ccache
+export CCACHE_UMASK=002
+export CCACHE_LOGFILE=/tmp/ccache-trace.log
 for a in "$@"; do
   case "$a" in
     -Wa,--version|--version|/dev/null|-) exec gcc "$@" ;;
