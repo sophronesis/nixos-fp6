@@ -29,15 +29,13 @@ final: prev: {
   # cleanly to nixpkgs libcamera 0.7.2 - dry-run 2026-11-25). without
   # these the software ISP AGC never converges ("Failed to create
   # camera sensor helper for ov13b10").
-  # gjs 1.86.0 (aarch64): the CommandLine test trips a GC-timing trap in
-  # the build VM - 54/55 subtests pass, the failure is persistent (two
-  # consecutive builds), and the aarch64 output is not on the binary
-  # cache so gjs must build locally. skip the test suite; the library
-  # itself is fine.
-  gjs = prev.gjs.overrideAttrs (old: {
-    doCheck = false;
-    doInstallCheck = false;
-  });
+  # NOTE: the earlier gjs doCheck=false overlay is GONE (reverted): gjs's
+  # stock aarch64 output IS on cache.nixos.org (hcxxkaxx..., verified
+  # 2026-11-26) and already in the phone's store from gen-12 - the
+  # overlay changed the gjs drv and invalidated the ENTIRE dependent
+  # KDE chain (kwallet, kio, plasma-workspace...), forcing hours of
+  # local compiles of packages the phone already had. stock gjs's flaky
+  # CommandLine test never runs locally when the cache hit is used.
   # libssc 0.4.4 (our old packaging, resurrected from 772683c): nixpkgs
   # pins libssc 0.2.2 for their iio-sensor-proxy 3.8+patch combo, but the
   # working pairing (pmOS/alpine) is iio 3.9 + libssc 0.4.4 - on 0.2.2 the
