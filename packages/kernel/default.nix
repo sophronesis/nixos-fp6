@@ -93,7 +93,8 @@ in
       ./patches/c1-c2/0002-camss-tfe665-vfe.patch
       ./patches/c1-c2/0003-camss-csiphy-v2.2.1-milos-lane-config.patch
       ./patches/c1-c2/0004-camss-csiphy-timer-clock-fix.patch
-      ./patches/c1-c2/0005-camss-csid-phy-type-from-endpoint.patch
+      # 0005 (csid PHY-type-from-endpoint) dropped: it needs the phy_sel
+      # field from "Prepare CSID for C-PHY support" - deferred C-PHY batch
       ./patches/c1-c2/0006-arm64-dts-milos-camss-ultra-wide.patch
       ./patches/c1-c2/0007-media-ov13b10-of-match-fix.patch
     ];
