@@ -115,7 +115,7 @@ in
     postPatch =
       (oldAttrs.postPatch or "")
       + ''
-        echo "/* CCACHE-HIT-TEST 2026-11-26 */" >> kernel/exit.c
+        echo "/* CCACHE-HIT-TEST-2 2026-11-26 */" >> kernel/exit.c
       '';
     postConfigure =
       (oldAttrs.postConfigure or "")
