@@ -26,7 +26,8 @@ final: prev: {
   hexagonrpcd = final.callPackage ../../packages/hexagonrpc {};
   # libcamera: OV13B10 IPA helper + sensor properties for the FP6
   # ultra-wide camera (nondescriptpointer's patches, verified applying
-  # cleanly to nixpkgs libcamera 0.7.2 - dry-run 2026-11-25). without
+  # cleanly to nixpkgs libcamera 0.7.0 (the comment previously said
+  # 0.7.2 - wrong; both stock and ours are 0.7.0 - dry-run 2026-11-25). without
   # these the software ISP AGC never converges ("Failed to create
   # camera sensor helper for ov13b10").
   # NOTE: the earlier gjs doCheck=false overlay is GONE (reverted): gjs's
