@@ -106,9 +106,8 @@ in
     # ccache: hash source content, not directory paths, so the cache
     # survives nix store-hash changes.
     nativeBuildInputs = (oldAttrs.nativeBuildInputs or []) ++ [ ccache ];
-    CCACHE_DIR = "/var/cache/ccache";
-    CCACHE_NOHASHDIR = "1";
-    CCACHE_MAXSIZE = "10G";
+    # note: CCACHE_* env attrs do NOT work here - __structuredAttrs makes
+    # them non-exported. the real settings live inside the ccwrap script.
     # ccache cross-build hit test (2026-11-26): one appended comment line
     # to kernel/exit.c = exactly one changed compile unit; every other
     # object should come from the warm cache. the drv env change forces
@@ -143,6 +142,14 @@ fi
 export HOME="$NIX_BUILD_TOP/home"
 mkdir -p "$HOME"
 export CCACHE_DIR=/var/cache/ccache
+# exported HERE, not as drv attrs: the kernel builder sets
+# __structuredAttrs, so plain env attrs never become exported bash
+# variables - hash_dir defaulted to true and put the unique per-build
+# cwd into every cache key (0% cross-build hits). see
+# lab-log/2026-11-26-gen13-ccache-bootimg.md
+export CCACHE_NOHASHDIR=1
+export CCACHE_MAXSIZE=10G
+export CCACHE_COMPILERCHECK=content
 export CCACHE_UMASK=002
 export CCACHE_LOGFILE=/tmp/ccache-trace.log
 for a in "$@"; do
