@@ -154,7 +154,30 @@ in
         # runs AFTER configurePhase (probes already done, plain compiler)
         # and BEFORE buildPhase (whose default implementation expands
         # makeFlagsArray on the make command line)
-        makeFlagsArray+=(CC="ccache gcc")
+        #
+        # ccache dispatcher with probe passthrough: the kernel's kconfig
+        # probes (scripts/as-version.sh, cc-version.sh, as-instr) parse
+        # the STDOUT of $(CC) invocations shaped like -Wa,--version /
+        # --version / -o /dev/null / stdin-assembler, and ccache
+        # intercepts the compiler chain and swallows stdout - the probes
+        # die ("unknown assembler invoked") no matter which build phase
+        # re-runs syncconfig. real compilation never uses any of those
+        # shapes, so the wrapper bypasses ccache ONLY for probe-shaped
+        # invocations and routes everything else through the cache. this
+        # holds regardless of how many times make decides to re-run its
+        # kconfig passes (observed: syncconfig re-ran in the build phase
+        # even with auto.conf pre-generated in postConfigure).
+        cat > /build/ccwrap <<'CCWRAP'
+#!/bin/sh
+for a in "$@"; do
+  case "$a" in
+    -Wa,--version|--version|/dev/null|-) exec gcc "$@" ;;
+  esac
+done
+exec ccache gcc "$@"
+CCWRAP
+        chmod +x /build/ccwrap
+        makeFlagsArray+=(CC="/build/ccwrap")
       '';
     postInstall =
       (oldAttrs.postInstall or "")
