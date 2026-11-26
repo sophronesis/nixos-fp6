@@ -92,7 +92,7 @@ in
       ./patches/c1-c2/0001-camss-milos-resources-compatibles.patch
       ./patches/c1-c2/0002-camss-tfe665-vfe.patch
       ./patches/c1-c2/0003-camss-csiphy-v2.2.1-milos-lane-config.patch
-      ./patches/c1-c2/0004-camss-csiphy-timer-clock-fix.patch
+      # 0004 timer-clock fix deferred - uses the cphy flag from the C-PHY series
       # 0005 (csid PHY-type-from-endpoint) dropped: it needs the phy_sel
       # field from "Prepare CSID for C-PHY support" - deferred C-PHY batch
       ./patches/c1-c2/0006-arm64-dts-milos-camss-ultra-wide.patch
