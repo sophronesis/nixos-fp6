@@ -1,7 +1,7 @@
 {
   ccache,
+  fetchFromGitHub,
   fetchFromGitLab,
-  fetchgit,
   gzip,
   lib,
   linuxKernel,
@@ -18,9 +18,18 @@
   # alsprox-dev, ...) and blog: catcrafts.net/posts. end-to-end tested:
   # working calls incl 112 emergency on the live network, fingerprint
   # enrollment, camera previews.
-  kernelSrc = fetchgit {
-    url = "https://forgejo.catcrafts.net/Catcrafts/milos-linux";
-    rev = "27825d9fdbd75e7281e74b44149c8c19da129793";
+  # FETCHED FROM OUR SINGLE-BRANCH MIRROR (2026-11-26): upstream lives on
+  # his forgejo and fetchgit pulls the whole branch zoo (multi-GB over the
+  # phone's 2.4G wifi); github.com/sophronesis/milos-linux holds ONE
+  # branch (combined-stable) squash-imported from the upstream rev -
+  # tree verified byte-identical to the fetchgit checkout (same nar
+  # hash, hence the same hash attr). to bump to a newer upstream rev:
+  # tarball the rev from the forgejo, squash-import, push to the mirror,
+  # swap rev (+ new hash if the tree changed).
+  kernelSrc = fetchFromGitHub {
+    owner = "sophronesis";
+    repo = "milos-linux";
+    rev = "ee6841b07a2aa09243d29f90a5e23021a36e140d";
     hash = "sha256-wc0SdApQkWmOAlYVHEMUlJ6eX2/dvLtWLrTX+49Ghq0=";
   };
 
