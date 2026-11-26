@@ -1,4 +1,5 @@
 {
+  ccache,
   fetchFromGitLab,
   fetchgit,
   gzip,
@@ -86,12 +87,17 @@ in
     modDirVersion = modDirVersion;
     src = kernelSrc;
     # Build with clang/LLVM as pmOS does.
-    # NOTE: ccacheStdenv was tried here (2026-11-25) and BROKE the build:
-    # the kernel's Kconfig assembler probe (scripts/Kconfig.include
-    # as-instr) fails through the ccache wrapper with "unknown assembler
-    # invoked". plain stdenv builds the kernel fine in ~20-30 min on the
-    # mac M4. revisit ccache with CCACHEprefix or a kconfig-safe wrapper
-    # if kernel iteration time becomes the bottleneck again.
+    # ccacheStdenv was tried here (2026-11-25) and BROKE the build: the
+    # kernel's Kconfig assembler probe (scripts/as-version.sh) parses the
+    # FIRST LINE of the assembler banner it elicits via $(CC)
+    # -Wa,--version; through the ccacheStdenv wrapper that banner broke
+    # and Kconfig hard-errored ("unknown assembler invoked"). ROOT-CAUSED
+    # later the same day: plain `ccache gcc` (ccache dispatching to the
+    # stdenv cc-wrapper) passes the probe fine - the failure was specific
+    # to ccacheStdenv's wrapper structure. So: configurePhase (oldconfig +
+    # probes) keeps the plain stdenv compiler via makeFlags, and ccache is
+    # injected ONLY for the build phase through makeFlagsArray, which the
+    # default buildPhase honors and this builder's configurePhase ignores.
     stdenv =
       stdenv.override {
         hostPlatform =
@@ -107,6 +113,24 @@ in
       };
     version = kernelVersion.string;
   }).overrideAttrs (oldAttrs: {
+    # ccache: compile-phase only (see the stdenv NOTE above). the cache
+    # dir lives on the SD rootfs and survives reboots; CCACHE_NOHASHDIR
+    # makes it content-addressed so it survives nix store-hash changes
+    # across generations. config flips rebuild in minutes after the first
+    # full build fills the cache.
+    nativeBuildInputs = (oldAttrs.nativeBuildInputs or []) ++ [ ccache ];
+    CCACHE_DIR = "/var/cache/ccache";
+    CCACHE_NOHASHDIR = "1";
+    CCACHE_BASEDIR = "/build";
+    CCACHE_MAXSIZE = "10G";
+    preBuild =
+      (oldAttrs.preBuild or "")
+      + ''
+        # runs AFTER configurePhase (probes already done, plain compiler)
+        # and BEFORE buildPhase (whose default implementation expands
+        # makeFlagsArray on the make command line)
+        makeFlagsArray+=(CC="ccache gcc")
+      '';
     postInstall =
       (oldAttrs.postInstall or "")
       + ''
