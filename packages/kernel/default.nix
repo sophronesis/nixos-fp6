@@ -96,17 +96,19 @@ in
     modDirVersion = modDirVersion;
     src = kernelSrc;
     # Build with clang/LLVM as pmOS does.
-    # ccacheStdenv was tried here (2026-11-25) and BROKE the build: the
-    # kernel's Kconfig assembler probe (scripts/as-version.sh) parses the
-    # FIRST LINE of the assembler banner it elicits via $(CC)
-    # -Wa,--version; through the ccacheStdenv wrapper that banner broke
-    # and Kconfig hard-errored ("unknown assembler invoked"). ROOT-CAUSED
-    # later the same day: plain `ccache gcc` (ccache dispatching to the
-    # stdenv cc-wrapper) passes the probe fine - the failure was specific
-    # to ccacheStdenv's wrapper structure. So: configurePhase (oldconfig +
-    # probes) keeps the plain stdenv compiler via makeFlags, and ccache is
-    # injected ONLY for the build phase through makeFlagsArray, which the
-    # default buildPhase honors and this builder's configurePhase ignores.
+    # ccache CANNOT serve the kernel's kconfig probes - root-caused for
+    # real (2026-11-26, after a phone build disproved the earlier
+    # ccacheStdenv-wrapper theory): scripts/as-version.sh elicits the
+    # assembler banner via `$(CC) -Wa,--version -c -x assembler-with-cpp
+    # /dev/null -o /dev/null 2>/dev/null` and parses it from STDOUT, and
+    # ccache intercepts the compiler chain and swallows stdout, so the
+    # banner never arrives ("unknown assembler invoked"). no ccache
+    # invocation may ever serve a kconfig probe. the probes therefore run
+    # in the configure phase on the plain stdenv compiler, and
+    # postConfigure (see overrideAttrs) pre-generates
+    # include/config/auto.conf there as well - the build phase's implicit
+    # syncconfig never happens and compilation goes through ccache with
+    # zero kconfig work left.
     stdenv =
       stdenv.override {
         hostPlatform =
@@ -132,6 +134,20 @@ in
     CCACHE_NOHASHDIR = "1";
     CCACHE_BASEDIR = "/build";
     CCACHE_MAXSIZE = "10G";
+    postConfigure =
+      (oldAttrs.postConfigure or "")
+      + ''
+        # runs at the end of configurePhase, STILL on the plain stdenv
+        # compiler (preBuild has not run yet): generates
+        # include/config/auto.conf so the build phase's `make all` finds
+        # it fresh and skips its implicit syncconfig - the kconfig pass
+        # that dies through ccache (see the stdenv NOTE above). the
+        # builder's own configurePhase only runs oldconfig, which never
+        # creates auto.conf; without this, the first build-phase make
+        # re-ran syncconfig with CC="ccache gcc" and the as-version probe
+        # killed the build (seen on the phone, 2026-11-26).
+        make "''${makeFlags[@]}" syncconfig
+      '';
     preBuild =
       (oldAttrs.preBuild or "")
       + ''
