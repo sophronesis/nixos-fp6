@@ -79,7 +79,7 @@ index e5944a1..d620ece 100644
 +		port {
 +			ov13b10_ep: endpoint {
 +				remote-endpoint = <&csiphy1_ep>;
-+				data-lanes = <0 1>;
++				data-lanes = <0 1 2 3>;
 +				link-frequencies = /bits/ 64 <560000000>;
 +			};
 +		};
@@ -93,7 +93,7 @@ index e5944a1..d620ece 100644
 +		port@1 {
 +			csiphy1_ep: endpoint {
 +				remote-endpoint = <&ov13b10_ep>;
-+				data-lanes = <0 1>;
++				data-lanes = <0 1 2 3>;
 +			};
 +		};
 +	};
