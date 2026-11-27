@@ -365,6 +365,15 @@
   '';
 
   environment.systemPackages = with pkgs; [
+    # camera: kamoso (KDE camera app) + gstreamer bayer elements - the
+    # ov13b10 v4l2 node delivers packed 10-bit bayer (pgAA), gst bayer2rgb
+    # debayers it live for preview/recording
+    kdePackages.kamoso
+    gst_all_1.gstreamer
+    gst_all_1.gst-plugins-base
+    gst_all_1.gst-plugins-good
+    gst_all_1.gst-plugins-bad
+    v4l-utils
     # live sensor panel: all five sensors + global/ground/local height
     # (runtime band-aid from 2026-11-25 promoted to the tree)
     (pkgs.writeShellScriptBin "sensor-live" (builtins.readFile ./sensor-live.sh))
