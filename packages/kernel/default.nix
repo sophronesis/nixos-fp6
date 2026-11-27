@@ -59,6 +59,10 @@ CONFIG_DRM_PANEL_NOVATEK_NT37705=y
 CONFIG_BACKLIGHT_CLASS_DEVICE=y
 CONFIG_VIDEO_OV13B10=m
 CONFIG_VIDEO_DW9714=m
+CONFIG_SND_SOC_SC8280XP=m
+CONFIG_SND_SOC_QDSP6=m
+CONFIG_SND_SOC_AW88261=m
+CONFIG_PINCTRL_MILOS_LPASS_LPI=m
 EOF
     '';
 
@@ -97,7 +101,20 @@ in
       # field from "Prepare CSID for C-PHY support" - deferred C-PHY batch
       ./patches/c1-c2/0006-arm64-dts-milos-camss-ultra-wide.patch
       ./patches/c1-c2/0007-media-ov13b10-of-match-fix.patch
-    ];
+    ]
+    # batch A1 - speakers (2026-11-27): 2x AW88261 on Senary MI2S. the pmOS
+    # base config had the whole qcom audio stack off (QDSP6, the sc8280xp
+    # machine driver, AW88261, the milos LPI pinctrl - appended above) and
+    # the 7.1.2 dts kept the speaker dai-link commented out. series = the
+    # state Catcrafts had playing on 2026-07-05: Val Packett's aw88261
+    # series (sync start, rate/width, volume), the SYSST power-up fix,
+    # q6apm graph start at prepare + start-count sync, the aw88395 profile
+    # count and lpass-clocks drvdata crash fixes, the dts dai-link enable
+    # (card model MILOS-Fairphone-Gen6 = the topology/UCM name), plus a
+    # 1-line Senary MI2S DAI-format case for the 7.1.2 machine driver.
+    # all 14 apply at fuzz 0 on top of c1-c2 and cross-compile clean (W=1).
+    # userspace half: packages/fp6-audio + modules/audio.nix.
+    ++ map (p: { patch = p; }) (lib.filesystem.listFilesRecursive ./patches/a1-speakers);
     modDirVersion = modDirVersion;
     src = kernelSrc;
     # Build with clang/LLVM as pmOS does - via ccache: the cache dir is

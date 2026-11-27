@@ -1,0 +1,34 @@
+From ba76c08876fdd11519d9b1206f3077f691d7a745 Mon Sep 17 00:00:00 2001
+From: rebase <r@l>
+Date: Fri, 27 Nov 2026 17:36:59 +0100
+Subject: [PATCH 14/14] ASoC: qcom: sc8280xp: set the DAI format for Senary
+ MI2S
+
+The Fairphone (Gen. 6) drives its two AW88261 speaker amplifiers from
+the Senary MI2S port. sc8280xp_snd_init() only puts the Primary to
+Quinary MI2S CPU DAIs into clock-provider mode (SND_SOC_DAIFMT_BP_FP),
+so the Senary interface never drives a bit clock and the amplifiers
+cannot lock their PLL. Handle Senary like the other MI2S ports.
+
+Equivalent to the Senary MI2S carry in Catcrafts' milos-linux (the 7.3
+machine driver handles SENARY_MI2S_RX...SENARY_MI2S_TX in the same
+switch).
+---
+ sound/soc/qcom/sc8280xp.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/sound/soc/qcom/sc8280xp.c b/sound/soc/qcom/sc8280xp.c
+index a36666999..ce28bfac3 100644
+--- a/sound/soc/qcom/sc8280xp.c
++++ b/sound/soc/qcom/sc8280xp.c
+@@ -34,6 +34,7 @@ static int sc8280xp_snd_init(struct snd_soc_pcm_runtime *rtd)
+ 	switch (cpu_dai->id) {
+ 	case PRIMARY_MI2S_RX...QUATERNARY_MI2S_TX:
+ 	case QUINARY_MI2S_RX...QUINARY_MI2S_TX:
++	case SENARY_MI2S_RX...SENARY_MI2S_TX:
+ 		snd_soc_dai_set_fmt(cpu_dai, SND_SOC_DAIFMT_BP_FP);
+ 		break;
+ 	case WSA_CODEC_DMA_RX_0:
+-- 
+2.56.0
+

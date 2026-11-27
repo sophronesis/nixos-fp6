@@ -14,6 +14,8 @@
     ../../modules/bootmac.nix
     # brick guard: UFS luns read-only at boot (2026-08-18, post-qbootctl)
     ../../modules/block-guard.nix
+    # internal speakers: topology, amp profile, UCM (kernel batch A1)
+    ../../modules/audio.nix
   ];
 
   networking = {

@@ -12,6 +12,8 @@
 final: prev: {
   pil-squasher = final.callPackage ../../packages/pil-squasher {};
   firmware-fairphone-fp6 = final.callPackage ../../packages/firmware {};
+  # speaker topology + amp profile + UCM (batch A1, see modules/audio.nix)
+  fp6-audio = final.callPackage ../../packages/fp6-audio {};
   kernel-fairphone-fp6 = final.callPackage ../../packages/kernel {};
   pd-mapper = final.callPackage ../../packages/qrtr/pd-mapper.nix {};
   qmic = final.callPackage ../../packages/qrtr/qmic.nix {};

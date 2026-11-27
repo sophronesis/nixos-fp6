@@ -1,0 +1,55 @@
+From 6c44d4fb3dbe35f1566fc4b72b7a9bb94a89c0c9 Mon Sep 17 00:00:00 2001
+From: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+Date: Tue, 6 Oct 2026 22:37:23 +0200
+Subject: [PATCH 01/14] ASoC: codecs: aw88395: count the profiles from zero on
+ every load
+
+The profile count is only ever incremented, so loading the firmware a
+second time, when the component is probed again, adds to the count of
+the first load. The profile table is then allocated too large and its
+extra entries have no name, which the profile control dereferences:
+
+  Unable to handle kernel NULL pointer dereference at virtual address 0000000000000000
+   sized_strscpy+0x3c/0x100 (P)
+   snd_ctl_elem_info+0x70/0x170
+   snd_ctl_ioctl+0xa28/0xce0
+
+Start counting from zero in all three places that count.
+
+Signed-off-by: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+Assisted-by: LLM
+---
+ sound/soc/codecs/aw88395/aw88395_lib.c | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/sound/soc/codecs/aw88395/aw88395_lib.c b/sound/soc/codecs/aw88395/aw88395_lib.c
+index 056adbcd1..afc5a125f 100644
+--- a/sound/soc/codecs/aw88395/aw88395_lib.c
++++ b/sound/soc/codecs/aw88395/aw88395_lib.c
+@@ -567,6 +567,7 @@ static int aw_dev_cfg_get_reg_valid_prof(struct aw_device *aw_dev,
+ 	int num = 0;
+ 	int i;
+ 
++	prof_info->count = 0;
+ 	for (i = 0; i < AW88395_PROFILE_MAX; i++) {
+ 		if (prof_desc[i].prof_st == AW88395_PROFILE_OK)
+ 			prof_info->count++;
+@@ -610,6 +611,7 @@ static int aw_dev_cfg_get_multiple_valid_prof(struct aw_device *aw_dev,
+ 	int num = 0;
+ 	int i;
+ 
++	prof_info->count = 0;
+ 	for (i = 0; i < AW88395_PROFILE_MAX; i++) {
+ 		if (prof_desc[i].prof_st == AW88395_PROFILE_OK) {
+ 			sec_desc = prof_desc[i].sec_desc;
+@@ -815,6 +817,7 @@ static int aw_dev_parse_scene_count_v1(struct aw_device *aw_dev,
+ 	if (ret < 0)
+ 		return ret;
+ 
++	*count = 0;
+ 	switch (aw_dev->prof_info.prof_type) {
+ 	case AW88395_DEV_TYPE_ID:
+ 		ret = aw_get_dev_scene_count_v1(aw_dev, aw_cfg, count);
+-- 
+2.56.0
+

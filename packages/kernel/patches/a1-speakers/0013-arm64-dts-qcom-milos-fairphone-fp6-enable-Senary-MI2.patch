@@ -1,0 +1,54 @@
+From 2a8397e71419514cd0631dd17f62eaf96d1bd751 Mon Sep 17 00:00:00 2001
+From: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+Date: Sun, 5 Jul 2026 21:32:11 +0200
+Subject: [PATCH 13/14] arm64: dts: qcom: milos-fairphone-fp6: enable Senary
+ MI2S dai-link
+
+Uncomment the Senary MI2S speaker dai-link. The sc8280xp machine driver
+gained Senary MI2S support and the aw88261 power-up check is fixed (both
+carried on this branch), so the link is functional: both AW88261 amps
+load their ACF firmware and play.
+
+This restores the enablement that was lost when the audio carries were
+rebased from the v7.0.8 stack onto v7.1.2-milos: only the two driver
+patches were carried over, leaving the sound card with zero dai-links
+(the card registers but stays empty - no PCMs, no controls).
+
+Assisted-by: Claude:claude-fable-5
+Signed-off-by: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+---
+ arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts | 5 +----
+ 1 file changed, 1 insertion(+), 4 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts b/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts
+index d620ececb..772241761 100644
+--- a/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts
++++ b/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts
+@@ -210,15 +210,13 @@ vph_pwr: regulator-vph-pwr {
+ 
+ 	sound {
+ 		compatible = "qcom,milos-sndcard", "qcom,sm8450-sndcard";
+-		model = "Fairphone (Gen. 6)";
+-		// audio-routing = ...
++		model = "MILOS-Fairphone-Gen6";
+ 
+ 		pinctrl-0 = <&lpi_i2s2_active>;
+ 		pinctrl-1 = <&lpi_i2s2_sleep>;
+ 		pinctrl-names = "default",
+ 				"sleep";
+ 
+-		/*
+ 		i2s-dai-link {
+ 			link-name = "Senary MI2S Playback";
+ 
+@@ -234,7 +232,6 @@ platform {
+ 				sound-dai = <&q6apm>;
+ 			};
+ 		};
+-		*/
+ 	};
+ 
+ 	thermal-zones {
+-- 
+2.56.0
+
