@@ -186,7 +186,10 @@ export CCACHE_NOHASHDIR=1
 export CCACHE_MAXSIZE=10G
 export CCACHE_COMPILERCHECK=content
 export CCACHE_UMASK=002
-export CCACHE_LOGFILE=/tmp/ccache-trace.log
+# no CCACHE_LOGFILE: the shared /tmp trace log is created 0644 by whichever
+# nixbld user builds first, and ccache aborts the compile when it cannot
+# append to it - the 2026-11-27 A1 build died on scripts/mod/empty.o with
+# "Failed to write to /tmp/ccache-trace.log: Permission denied"
 for a in "$@"; do
   case "$a" in
     -Wa,--version|--version|/dev/null|-) exec gcc "$@" ;;
