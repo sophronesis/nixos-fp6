@@ -14,6 +14,9 @@ final: prev: {
   firmware-fairphone-fp6 = final.callPackage ../../packages/firmware {};
   # speaker topology + amp profile + UCM (batch A1, see modules/audio.nix)
   fp6-audio = final.callPackage ../../packages/fp6-audio {};
+  # GPS: libqmi git + ModemManager with catcrafts' gnss8 patches (modules/gnss.nix)
+  libqmi-fp6 = final.callPackage ../../packages/libqmi-fp6 {};
+  modemmanager-fp6 = final.callPackage ../../packages/modemmanager-fp6 {};
   kernel-fairphone-fp6 = final.callPackage ../../packages/kernel {};
   pd-mapper = final.callPackage ../../packages/qrtr/pd-mapper.nix {};
   qmic = final.callPackage ../../packages/qrtr/qmic.nix {};

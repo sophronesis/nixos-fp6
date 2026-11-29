@@ -16,6 +16,8 @@
     ../../modules/block-guard.nix
     # internal speakers: topology, amp profile, UCM (kernel batch A1)
     ../../modules/audio.nix
+    # GPS: patched ModemManager for the gnss8 engine + geoclue (userspace only)
+    ../../modules/gnss.nix
   ];
 
   networking = {
