@@ -1,41 +1,38 @@
-From 16998f28bd7c33f02d9f4249fcac09344748bc4f Mon Sep 17 00:00:00 2001
-From: Thomas Colliers <mail@thomascolliers.com>
-Date: Mon, 10 Aug 2026 22:37:17 +0200
-Subject: [PATCH 5/5] arm64: dts: qcom: milos: add CAMSS and FP6 ultra-wide
- camera
+From 14a5d03998baefeb251f1cf93fc0d14368e7b393 Mon Sep 17 00:00:00 2001
+From: rebase <r@l>
+Date: Thu, 26 Nov 2026 22:50:45 +0100
+Subject: [PATCH 6/7] 0017
 
-Add the camss@ac13000 node (regs, IRQs, clocks, interconnects, IOMMUs,
-GDSC, CSI ports) and MCLK1/reset pinctrl to milos.dtsi.
-
-On the Fairphone 6 enable the OV13B10 ultra-wide sensor and its focus
-VCM. The exact actuator is not documented: the schematic only shows
-AFVDD, AF_GND and the shared CCI I2C bus entering the camera module, and
-the vendor DT uses a generic qcom,actuator node. The device responds to
-the DW9714 10-bit direct-DAC protocol used by the mainline driver, and
-focus control works, so using the dongwoon,dw9714 compatible.
-
-Pin assignments are taken from the FP6 schematics: the sensor sits on
-CCI I2C bus 1 with 4 D-PHY lanes on CSIPHY1, MCLK1 on GPIO 84,
-CAM1_RST_N on GPIO 41, AVDD from VREG_L4P_2P8, IOVDD from VREG_L6P_1P8
-and DVDD from an on-board LDO gated by GPIO 28 (UW_DVDD_EN); the 2.8V
-AF rail is gated by GPIO 23 (UW_AFVDD_2P8_EN).
-
-Signed-off-by: Thomas Colliers <mail@thomascolliers.com>
 ---
- .../boot/dts/qcom/milos-fairphone-fp6.dts     |  41 +++++-
- arch/arm64/boot/dts/qcom/milos.dtsi           | 142 ++++++++++++++++++
- 2 files changed, 182 insertions(+), 1 deletion(-)
+ .../boot/dts/qcom/milos-fairphone-fp6.dts     |  71 ++++++++-
+ arch/arm64/boot/dts/qcom/milos.dtsi           | 137 ++++++++++++++++++
+ 2 files changed, 206 insertions(+), 2 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts b/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts
-index e5944a1b2..de438e754 100644
+index e5944a1..d620ece 100644
 --- a/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts
 +++ b/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts
-@@ -651,8 +651,12 @@ eeprom@50 {
+@@ -119,6 +119,8 @@ vreg_uw_dvdd: regulator-uw-dvdd {
+ 		regulator-min-microvolt = <1200000>;
+ 		regulator-max-microvolt = <1200000>;
+ 		startup-delay-us = <100>;
++		/* vdig for the OV13B10; driver can't manage it, keep it on */
++		regulator-always-on;
+ 
+ 		gpio = <&tlmm 28 GPIO_ACTIVE_HIGH>;
+ 		enable-active-high;
+@@ -651,8 +653,17 @@ eeprom@50 {
  
  
  &cci0_i2c1 {
- 	/* Awinic AW86017 VCM @ 0x0c */
+-	/* Awinic AW86017 VCM @ 0x0c */
 -	/* UW cam: OmniVision OV13B10 @ 0x36 */
++	/*
++	 * Ultra-wide focus actuator: Awinic AW86017 VCM @ 0x0c. It is
++	 * driven with the Dongwoon DW9714-compatible 10-bit direct-DAC
++	 * protocol (2-byte write), which the mainline dw9714 driver speaks;
++	 * good enough for basic focus control. VDD is the 2.8V AF rail.
++	 */
 +	ov13b10_vcm: focus@c {
 +		compatible = "dongwoon,dw9714";
 +		reg = <0x0c>;
@@ -44,7 +41,7 @@ index e5944a1b2..de438e754 100644
  
  	eeprom@52 {
  		compatible = "puya,p24c128f", "atmel,24c128";
-@@ -660,6 +664,41 @@ eeprom@52 {
+@@ -660,6 +671,58 @@ eeprom@52 {
  		vcc-supply = <&vreg_l6p>;
  		read-only;
  	};
@@ -54,21 +51,29 @@ index e5944a1b2..de438e754 100644
 +		compatible = "ovti,ov13b10";
 +		reg = <0x36>;
 +
++		/* MCLK1 must run at 19.2 MHz: the mainline ov13b10 driver
++		 * rejects any other input clock. */
 +		clocks = <&camcc CAM_CC_MCLK1_CLK>;
 +		assigned-clocks = <&camcc CAM_CC_MCLK1_CLK>;
 +		assigned-clock-rates = <19200000>;
 +
++		/*
++		 * OV13B10 rails (pm8008): vana 2.8V = vreg_l4p (driver-managed
++		 * as "avdd"), vio 1.8V = vreg_l6p (always on, shared w/ eeprom),
++		 * vdig 1.2V = vreg_uw_dvdd (forced always-on below since the
++		 * mainline driver only manages a single regulator).
++		 */
 +		avdd-supply = <&vreg_l4p>;
-+		dovdd-supply = <&vreg_l6p>;
-+		dvdd-supply = <&vreg_uw_dvdd>;
 +
 +		reset-gpios = <&tlmm 41 GPIO_ACTIVE_LOW>;
 +		pinctrl-names = "default";
 +		pinctrl-0 = <&cam_mclk1_default &ov13b10_reset_default>;
 +
++		/* Rear-facing ultra-wide camera */
 +		orientation = <1>;
 +		rotation = <270>;
 +
++		/* Focus actuator (creates the sensor<->lens ancillary link) */
 +		lens-focus = <&ov13b10_vcm>;
 +
 +		port {
@@ -83,11 +88,38 @@ index e5944a1b2..de438e754 100644
 +
 +&camss {
 +	status = "okay";
++
++	ports {
++		port@1 {
++			csiphy1_ep: endpoint {
++				remote-endpoint = <&ov13b10_ep>;
++				data-lanes = <0 1 2 3>;
++			};
++		};
++	};
  };
  
  &cci1 {
+@@ -790,6 +853,8 @@ vreg_l4p: ldo4 {
+ 				regulator-name = "vreg_l4p";
+ 				regulator-min-microvolt = <2700000>;
+ 				regulator-max-microvolt = <2900000>;
++				/* OV13B10 vana; keep on for bring-up */
++				regulator-always-on;
+ 			};
+ 
+ 			vreg_l5p: ldo5 {
+@@ -802,6 +867,8 @@ vreg_l6p: ldo6 {
+ 				regulator-name = "vreg_l6p";
+ 				regulator-min-microvolt = <1700000>;
+ 				regulator-max-microvolt = <1896000>;
++				/* OV13B10 vio (also eeprom vcc); keep on for bring-up */
++				regulator-always-on;
+ 			};
+ 
+ 			vreg_l7p: ldo7 {
 diff --git a/arch/arm64/boot/dts/qcom/milos.dtsi b/arch/arm64/boot/dts/qcom/milos.dtsi
-index 288e0e658..859d8e977 100644
+index 288e0e6..3693140 100644
 --- a/arch/arm64/boot/dts/qcom/milos.dtsi
 +++ b/arch/arm64/boot/dts/qcom/milos.dtsi
 @@ -2277,6 +2277,7 @@ ports {
@@ -98,7 +130,7 @@ index 288e0e658..859d8e977 100644
  					usb_1_dwc3_hs: endpoint {
  					};
  				};
-@@ -2463,6 +2464,126 @@ camcc: clock-controller@adb0000 {
+@@ -2463,6 +2464,121 @@ camcc: clock-controller@adb0000 {
  			#power-domain-cells = <1>;
  		};
  
@@ -200,11 +232,6 @@ index 288e0e658..859d8e977 100644
 +
 +				port@1 {
 +					reg = <1>;
-+
-+					csiphy1_ep: endpoint {
-+						remote-endpoint = <&ov13b10_ep>;
-+						data-lanes = <0 1 2 3>;
-+					};
 +				};
 +
 +				port@2 {
@@ -225,7 +252,7 @@ index 288e0e658..859d8e977 100644
  		mdss: display-subsystem@ae00000 {
  			compatible = "qcom,milos-mdss";
  			reg = <0x0 0x0ae00000 0x0 0x1000>;
-@@ -2909,6 +3030,27 @@ data-pins {
+@@ -2909,6 +3025,27 @@ data-pins {
  				};
  			};
  
@@ -254,5 +281,5 @@ index 288e0e658..859d8e977 100644
  				sda-pins {
  					pins = "gpio88";
 -- 
-2.55.0
+2.56.0
 

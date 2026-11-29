@@ -8,29 +8,16 @@
   stdenv,
   ...
 }: let
-  # Kernel source: Catcrafts' milos-linux fork, branch combined-stable
-  # (27825d9fd, 2026-11) - the FP6 daily-driver kernel by the dev who
-  # brought up audio, mic, VoLTE calls, NFC, GPS, all sensors, the main
-  # camera (IMX896 + C-PHY driver he wrote) AND the ultra-wide (building
-  # on nondescriptpointer's work), plus the display/GPU stack we had on
-  # v7.1.2-milos. his feature branches + docs: forgejo.catcrafts.net/
-  # Catcrafts/milos-linux (branches: audio, camera-main, camera-front,
-  # alsprox-dev, ...) and blog: catcrafts.net/posts. end-to-end tested:
-  # working calls incl 112 emergency on the live network, fingerprint
-  # enrollment, camera previews.
-  # FETCHED FROM OUR SINGLE-BRANCH MIRROR (2026-11-26): upstream lives on
-  # his forgejo and fetchgit pulls the whole branch zoo (multi-GB over the
-  # phone's 2.4G wifi); github.com/sophronesis/milos-linux holds ONE
-  # branch (combined-stable) squash-imported from the upstream rev -
-  # tree verified byte-identical to the fetchgit checkout (same nar
-  # hash, hence the same hash attr). to bump to a newer upstream rev:
-  # tarball the rev from the forgejo, squash-import, push to the mirror,
-  # swap rev (+ new hash if the tree changed).
+  # Kernel source from milos-mainline repository (SM7635 SoC support)
+  # v7.1.2-milos: FP6 DTS now wires the full display + GPU stack (mdss/dsi0 +
+  # panel "boe,bj631jhm-t71-d900" handled by the NT37705 driver, adreno 810 +
+  # gmu + zap firmware-name at qcom/milos/fairphone/fp6/gen80300_zap.mbn).
+  # history: v6.19.0 = simplefb only; v6.19.10 = dummy-panel, display broke.
   kernelSrc = fetchFromGitHub {
-    owner = "sophronesis";
-    repo = "milos-linux";
-    rev = "ee6841b07a2aa09243d29f90a5e23021a36e140d";
-    hash = "sha256-wc0SdApQkWmOAlYVHEMUlJ6eX2/dvLtWLrTX+49Ghq0=";
+    owner = "milos-mainline";
+    repo = "linux";
+    rev = "v7.1.2-milos";
+    hash = "sha256-AJwEmRcRjxn6r+xDMBTzptjTwZ/+q/JiX3D7gg2x3nM=";
   };
 
   # PostmarketOS pmaports for kernel config
@@ -61,8 +48,7 @@
         -e 's/# CONFIG_NETFILTER_XT_MATCH_RECENT is not set/CONFIG_NETFILTER_XT_MATCH_RECENT=m/' \
         -e 's/# CONFIG_NETFILTER_XT_MATCH_STATE is not set/CONFIG_NETFILTER_XT_MATCH_STATE=m/' \
         -e 's/# CONFIG_NETFILTER_XT_TARGET_LOG is not set/CONFIG_NETFILTER_XT_TARGET_LOG=m/' \
-        -e 's/# CONFIG_VIDEO_OV13B10 is not set/CONFIG_VIDEO_OV13B10=m/' \
-        -e 's/# CONFIG_VIDEO_DW9714 is not set/CONFIG_VIDEO_DW9714=m/' \
+        -e 's/# CONFIG_VL53L0X_I2C is not set/CONFIG_VL53L0X_I2C=m/' \
         $src > config
 
       # symbols that do not exist in the pmOS 6.19 base config (new in 7.x) -
@@ -71,6 +57,12 @@
       cat >> config <<'EOF'
 CONFIG_DRM_PANEL_NOVATEK_NT37705=y
 CONFIG_BACKLIGHT_CLASS_DEVICE=y
+CONFIG_VIDEO_OV13B10=m
+CONFIG_VIDEO_DW9714=m
+CONFIG_SND_SOC_SC8280XP=m
+CONFIG_SND_SOC_QDSP6=m
+CONFIG_SND_SOC_AW88261=m
+CONFIG_PINCTRL_MILOS_LPASS_LPI=m
 EOF
     '';
 
@@ -93,22 +85,44 @@ in
 
     allowImportFromDerivation = true;
     configfile = configfile;
+    # batch C1+C2 - Catcrafts commits REBASED onto the 7.1.2 source with git
+    # (2026-11-26): camera platform + FP6 ultra-wide (D-PHY path). the 7
+    # patches apply at fuzz 0 - they were regenerated from a resolved
+    # git series (0003's version-switch case re-anchored to the 7.1.2
+    # switch - our file lacks the sm6350 case the original assumed).
+    # deferred: 11 C-PHY patches in patches/c1-c2-deferred/ - main-camera
+    # territory, follow-up batch.
+    kernelPatches = map (p: { patch = p; }) [
+      ./patches/c1-c2/0001-camss-milos-resources-compatibles.patch
+      ./patches/c1-c2/0002-camss-tfe665-vfe.patch
+      ./patches/c1-c2/0003-camss-csiphy-v2.2.1-milos-lane-config.patch
+      # 0004 timer-clock fix deferred - uses the cphy flag from the C-PHY series
+      # 0005 (csid PHY-type-from-endpoint) dropped: it needs the phy_sel
+      # field from "Prepare CSID for C-PHY support" - deferred C-PHY batch
+      ./patches/c1-c2/0006-arm64-dts-milos-camss-ultra-wide.patch
+      ./patches/c1-c2/0007-media-ov13b10-of-match-fix.patch
+    ]
+    # batch A1 - speakers (2026-11-27): 2x AW88261 on Senary MI2S. the pmOS
+    # base config had the whole qcom audio stack off (QDSP6, the sc8280xp
+    # machine driver, AW88261, the milos LPI pinctrl - appended above) and
+    # the 7.1.2 dts kept the speaker dai-link commented out. series = the
+    # state Catcrafts had playing on 2026-07-05: Val Packett's aw88261
+    # series (sync start, rate/width, volume), the SYSST power-up fix,
+    # q6apm graph start at prepare + start-count sync, the aw88395 profile
+    # count and lpass-clocks drvdata crash fixes, the dts dai-link enable
+    # (card model MILOS-Fairphone-Gen6 = the topology/UCM name), plus a
+    # 1-line Senary MI2S DAI-format case for the 7.1.2 machine driver.
+    # all 14 apply at fuzz 0 on top of c1-c2 and cross-compile clean (W=1).
+    # userspace half: packages/fp6-audio + modules/audio.nix.
+    ++ map (p: { patch = p; }) (lib.filesystem.listFilesRecursive ./patches/a1-speakers);
     modDirVersion = modDirVersion;
     src = kernelSrc;
-    # Build with clang/LLVM as pmOS does.
-    # ccache CANNOT serve the kernel's kconfig probes - root-caused for
-    # real (2026-11-26, after a phone build disproved the earlier
-    # ccacheStdenv-wrapper theory): scripts/as-version.sh elicits the
-    # assembler banner via `$(CC) -Wa,--version -c -x assembler-with-cpp
-    # /dev/null -o /dev/null 2>/dev/null` and parses it from STDOUT, and
-    # ccache intercepts the compiler chain and swallows stdout, so the
-    # banner never arrives ("unknown assembler invoked"). no ccache
-    # invocation may ever serve a kconfig probe. the probes therefore run
-    # in the configure phase on the plain stdenv compiler, and
-    # postConfigure (see overrideAttrs) pre-generates
-    # include/config/auto.conf there as well - the build phase's implicit
-    # syncconfig never happens and compilation goes through ccache with
-    # zero kconfig work left.
+    # Build with clang/LLVM as pmOS does - via ccache: the cache dir is
+    # ccache via the ccwrap dispatcher (see overrideAttrs): the probe
+    # problem is that ccache swallows the assembler banner STDOUT that
+    # scripts/as-version.sh parses, so NO ccache invocation may serve a
+    # kconfig probe. the wrapper bypasses ccache for probe-shaped
+    # invocations and dispatches everything else through the cache.
     stdenv =
       stdenv.override {
         hostPlatform =
@@ -124,54 +138,30 @@ in
       };
     version = kernelVersion.string;
   }).overrideAttrs (oldAttrs: {
-    # ccache: compile-phase only (see the stdenv NOTE above). the cache
-    # dir lives on the SD rootfs and survives reboots; CCACHE_NOHASHDIR
-    # makes it content-addressed so it survives nix store-hash changes
-    # across generations. config flips rebuild in minutes after the first
-    # full build fills the cache.
+    # ccache: hash source content, not directory paths, so the cache
+    # survives nix store-hash changes.
     nativeBuildInputs = (oldAttrs.nativeBuildInputs or []) ++ [ ccache ];
-    CCACHE_DIR = "/var/cache/ccache";
-    CCACHE_NOHASHDIR = "1";
-    CCACHE_MAXSIZE = "10G";
+    # note: CCACHE_* env attrs do NOT work here - __structuredAttrs makes
+    # them non-exported. the real settings live inside the ccwrap script.
+    # ccache cross-build hit test (2026-11-26): one appended comment line
+    # to kernel/exit.c = exactly one changed compile unit; every other
+    # object should come from the warm cache. the drv env change forces
+    # the kernel to rebuild through ccache end-to-end.
+    postPatch =
+      (oldAttrs.postPatch or "")
+      + ''
+        echo "/* CCACHE-HIT-TEST-2 2026-11-26 */" >> kernel/exit.c
+      '';
     postConfigure =
       (oldAttrs.postConfigure or "")
       + ''
-        # runs at the end of configurePhase, STILL on the plain stdenv
-        # compiler (preBuild has not run yet): generates
-        # include/config/auto.conf so the build phase's `make all` finds
-        # it fresh and skips its implicit syncconfig - the kconfig pass
-        # that dies through ccache (see the stdenv NOTE above). the
-        # builder's own configurePhase only runs oldconfig, which never
-        # creates auto.conf; without this, the first build-phase make
-        # re-ran syncconfig with CC="ccache gcc" and the as-version probe
-        # killed the build (seen on the phone, 2026-11-26).
+        # pre-generate include/config/auto.conf on the plain compiler so
+        # the build phase's implicit syncconfig never runs through ccache
         make "''${makeFlags[@]}" syncconfig
       '';
     preBuild =
       (oldAttrs.preBuild or "")
       + ''
-        # runs AFTER configurePhase (probes already done, plain compiler)
-        # and BEFORE buildPhase (whose default implementation expands
-        # makeFlagsArray on the make command line)
-        #
-        # ccache dispatcher with probe passthrough: the kernel's kconfig
-        # probes (scripts/as-version.sh, cc-version.sh, as-instr) parse
-        # the STDOUT of $(CC) invocations shaped like -Wa,--version /
-        # --version / -o /dev/null / stdin-assembler, and ccache
-        # intercepts the compiler chain and swallows stdout - the probes
-        # die ("unknown assembler invoked") no matter which build phase
-        # re-runs syncconfig. real compilation never uses any of those
-        # shapes, so the wrapper bypasses ccache ONLY for probe-shaped
-        # invocations and routes everything else through the cache. this
-        # holds regardless of how many times make decides to re-run its
-        # kconfig passes (observed: syncconfig re-ran in the build phase
-        # even with auto.conf pre-generated in postConfigure).
-        #
-        # the wrapper lives in $NIX_BUILD_TOP, NOT /build: with
-        # --option sandbox false (used while the running gen-12 daemon
-        # lacks extra-sandbox-paths) there is no /build mount - the real
-        # build dir is /nix/var/nix/builds/nix-NNN. NIX_BUILD_TOP points
-        # at the actual build dir in every mode.
         cat > "$NIX_BUILD_TOP/ccwrap" <<'CCWRAP'
 #!/bin/sh
 if [ ! -e /tmp/ccwrap-debug.txt ]; then
@@ -179,7 +169,6 @@ if [ ! -e /tmp/ccwrap-debug.txt ]; then
     id
     echo "HOME=$HOME"
     echo "CCACHE_DIR=$CCACHE_DIR"
-    echo "CCACHE_UMASK=$CCACHE_UMASK"
     umask
     ls -ldn /var/cache/ccache
     touch /var/cache/ccache/probe && echo probe-touch-ok || echo probe-touch-FAIL
@@ -188,8 +177,19 @@ fi
 export HOME="$NIX_BUILD_TOP/home"
 mkdir -p "$HOME"
 export CCACHE_DIR=/var/cache/ccache
+# exported HERE, not as drv attrs: the kernel builder sets
+# __structuredAttrs, so plain env attrs never become exported bash
+# variables - hash_dir defaulted to true and put the unique per-build
+# cwd into every cache key (0% cross-build hits). see
+# lab-log/2026-11-26-gen13-ccache-bootimg.md
+export CCACHE_NOHASHDIR=1
+export CCACHE_MAXSIZE=10G
+export CCACHE_COMPILERCHECK=content
 export CCACHE_UMASK=002
-export CCACHE_LOGFILE=/tmp/ccache-trace.log
+# no CCACHE_LOGFILE: the shared /tmp trace log is created 0644 by whichever
+# nixbld user builds first, and ccache aborts the compile when it cannot
+# append to it - the 2026-11-27 A1 build died on scripts/mod/empty.o with
+# "Failed to write to /tmp/ccache-trace.log: Permission denied"
 for a in "$@"; do
   case "$a" in
     -Wa,--version|--version|/dev/null|-) exec gcc "$@" ;;
@@ -198,7 +198,6 @@ done
 exec ccache gcc "$@"
 CCWRAP
         chmod +x "$NIX_BUILD_TOP/ccwrap"
-        # basedir at runtime too (the /build attr variant is sandbox-only)
         export CCACHE_BASEDIR="$NIX_BUILD_TOP"
         makeFlagsArray+=(CC="$NIX_BUILD_TOP/ccwrap")
       '';

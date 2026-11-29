@@ -12,6 +12,13 @@
 final: prev: {
   pil-squasher = final.callPackage ../../packages/pil-squasher {};
   firmware-fairphone-fp6 = final.callPackage ../../packages/firmware {};
+  # speaker topology + amp profile + UCM (batch A1, see modules/audio.nix)
+  fp6-audio = final.callPackage ../../packages/fp6-audio {};
+  # GPS: libqmi git + ModemManager with catcrafts' gnss8 patches (modules/gnss.nix)
+  libqmi-fp6 = final.callPackage ../../packages/libqmi-fp6 {};
+  modemmanager-fp6 = final.callPackage ../../packages/modemmanager-fp6 {};
+  # Unexpected-style extra keyboard with Ctrl/Alt/Meta (modules/ukb.nix)
+  fp6-ukb = final.callPackage ../../packages/fp6-ukb {};
   kernel-fairphone-fp6 = final.callPackage ../../packages/kernel {};
   pd-mapper = final.callPackage ../../packages/qrtr/pd-mapper.nix {};
   qmic = final.callPackage ../../packages/qrtr/qmic.nix {};
@@ -24,19 +31,6 @@ final: prev: {
   # ships without it (no libssc in its closure - verified 2026-11-25), so
   # force a source build with the SSC backend enabled.
   hexagonrpcd = final.callPackage ../../packages/hexagonrpc {};
-  # libcamera: OV13B10 IPA helper + sensor properties for the FP6
-  # ultra-wide camera (nondescriptpointer's patches, verified applying
-  # cleanly to nixpkgs libcamera 0.7.0 (the comment previously said
-  # 0.7.2 - wrong; both stock and ours are 0.7.0 - dry-run 2026-11-25). without
-  # these the software ISP AGC never converges ("Failed to create
-  # camera sensor helper for ov13b10").
-  # NOTE: the earlier gjs doCheck=false overlay is GONE (reverted): gjs's
-  # stock aarch64 output IS on cache.nixos.org (hcxxkaxx..., verified
-  # 2026-11-26) and already in the phone's store from gen-12 - the
-  # overlay changed the gjs drv and invalidated the ENTIRE dependent
-  # KDE chain (kwallet, kio, plasma-workspace...), forcing hours of
-  # local compiles of packages the phone already had. stock gjs's flaky
-  # CommandLine test never runs locally when the cache hit is used.
   # libssc 0.4.4 (our old packaging, resurrected from 772683c): nixpkgs
   # pins libssc 0.2.2 for their iio-sensor-proxy 3.8+patch combo, but the
   # working pairing (pmOS/alpine) is iio 3.9 + libssc 0.4.4 - on 0.2.2 the

@@ -85,7 +85,9 @@ in {
       wantedBy = ["multi-user.target"];
       serviceConfig.ExecStart = lib.mkForce [
         "" # Clear the default ExecStart.
-        "${pkgs.modemmanager}/sbin/ModemManager${lib.optionalString cfg.quickSuspendResume " --test-quick-suspend-resume"}"
+        # the configured package, not pkgs.modemmanager: modules/gnss.nix swaps in
+        # the FP6-patched ModemManager (gnss8 GPS) via networking.modemmanager.package
+        "${config.networking.modemmanager.package}/sbin/ModemManager${lib.optionalString cfg.quickSuspendResume " --test-quick-suspend-resume"}"
       ];
     };
 

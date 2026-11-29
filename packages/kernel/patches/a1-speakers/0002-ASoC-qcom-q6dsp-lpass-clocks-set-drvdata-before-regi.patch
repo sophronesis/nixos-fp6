@@ -1,0 +1,82 @@
+From 7ecaa7ed0973dc2ebd47418ae399d0b845af7f34 Mon Sep 17 00:00:00 2001
+From: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+Date: Tue, 15 Sep 2026 22:28:26 +0200
+Subject: [PATCH 02/14] ASoC: qcom: q6dsp-lpass-clocks: set drvdata before
+ registering clocks
+
+The clock ops look the controller up with dev_get_drvdata(), but probe
+only sets drvdata after every clock has been registered. Registering a
+clock can already run its prepare op: when the q6prm device is probed
+again after a DSP restart, the LPASS codec macros still hold the old
+clocks prepared, the old clocks were unregistered as prepared orphans,
+and __clk_register() migrates that prepare state onto the new parent
+from inside clk_core_reparent_orphans_nolock(). clk_q6dsp_prepare()
+then dereferences a NULL controller:
+
+  Unable to handle kernel NULL pointer dereference at virtual address 0000000000000348
+  pc : clk_q6dsp_prepare+0x34/0x6c [snd_q6dsp_common]
+  lr : clk_core_prepare+0xc8/0x3e0
+  Call trace:
+   clk_q6dsp_prepare+0x34/0x6c [snd_q6dsp_common] (P)
+   clk_core_prepare+0xc8/0x3e0
+   clk_core_prepare_lock+0x80/0x110
+   __clk_set_parent_before+0x8c/0x240
+   clk_core_reparent_orphans_nolock+0x98/0xf0
+   __clk_register+0x764/0xba8
+   devm_clk_hw_register+0x88/0xd8
+   q6dsp_clock_dev_probe+0x114/0x19c [snd_q6dsp_common]
+   ...
+   prm_probe+0x70/0x98 [q6prm]
+   apr_device_probe+0x48/0x6c
+   ...
+   apr_pd_status+0x3c/0x60
+   pdr_indack_work+0xe4/0x1c0
+
+The dying worker holds the clk prepare_lock, so every later
+clk_prepare() in the system blocks. Set drvdata before the
+registration loop.
+
+Fixes: 520a1c396d19 ("ASoC: q6afe-clocks: add q6afe clock controller")
+Signed-off-by: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+Assisted-by: LLM
+---
+ sound/soc/qcom/qdsp6/q6dsp-lpass-clocks.c | 17 ++++++++++-------
+ 1 file changed, 10 insertions(+), 7 deletions(-)
+
+diff --git a/sound/soc/qcom/qdsp6/q6dsp-lpass-clocks.c b/sound/soc/qcom/qdsp6/q6dsp-lpass-clocks.c
+index 03838582a..e95bd02fe 100644
+--- a/sound/soc/qcom/qdsp6/q6dsp-lpass-clocks.c
++++ b/sound/soc/qcom/qdsp6/q6dsp-lpass-clocks.c
+@@ -146,6 +146,15 @@ int q6dsp_clock_dev_probe(struct platform_device *pdev)
+ 	cc->dev = dev;
+ 	q6dsp_clks = desc->clks;
+ 
++	/*
++	 * The clock ops fetch the controller through drvdata. Registering a
++	 * clock can already invoke them: when this device is re-probed after
++	 * a DSP restart, the consumers left behind hold the old clocks
++	 * prepared, and __clk_register() migrates that prepare state onto
++	 * the new parent from inside the registration.
++	 */
++	dev_set_drvdata(dev, cc);
++
+ 	for (i = 0; i < desc->num_clks; i++) {
+ 		unsigned int id = q6dsp_clks[i].clk_id;
+ 		struct clk_init_data init = {
+@@ -174,12 +183,6 @@ int q6dsp_clock_dev_probe(struct platform_device *pdev)
+ 			return ret;
+ 	}
+ 
+-	ret = devm_of_clk_add_hw_provider(dev, q6dsp_of_clk_hw_get, cc);
+-	if (ret)
+-		return ret;
+-
+-	dev_set_drvdata(dev, cc);
+-
+-	return 0;
++	return devm_of_clk_add_hw_provider(dev, q6dsp_of_clk_hw_get, cc);
+ }
+ EXPORT_SYMBOL_GPL(q6dsp_clock_dev_probe);
+-- 
+2.56.0
+

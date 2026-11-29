@@ -14,6 +14,14 @@
     ../../modules/bootmac.nix
     # brick guard: UFS luns read-only at boot (2026-08-18, post-qbootctl)
     ../../modules/block-guard.nix
+    # internal speakers: topology, amp profile, UCM (kernel batch A1)
+    ../../modules/audio.nix
+    # GPS: patched ModemManager for the gnss8 engine + geoclue (userspace only)
+    ../../modules/gnss.nix
+    # extra Unexpected-style keyboard with Ctrl/Alt/Meta + EN/UA/RU (userspace)
+    ../../modules/ukb.nix
+    # neovim + the tools the synced AstroNvim config expects
+    ../../modules/nvim.nix
   ];
 
   networking = {
@@ -85,25 +93,9 @@
     experimental-features = ["nix-command" "flakes"];
     max-jobs = 4;
     cores = 8;
+    # kernel ccache: share the persistent cache dir into the build sandbox
+    extra-sandbox-paths = ["/var/cache/ccache"];
   };
-  # kernel ccache: share the persistent cache dir into the build sandbox.
-  # NOTE: nix.settings.extra-sandbox-paths gets silently DROPPED by the
-  # NixOS module (rendered nix.conf had an empty value on gen-12 and no
-  # line on gen-13 - that is what killed the first ccwrap build with
-  # "ccache: error: Permission denied"). nix.extraOptions renders
-  # verbatim and actually works.
-  # on-device builds: 8GB RAM + full-throttle compiles OOM-killed
-  # plasmashell mid-toplevel-build (2026-11-26) - zram swap absorbs the
-  # spikes (runtime stopgap was manual zramctl; this is the declarative
-  # version, active from gen-14)
-  zramSwap = {
-    enable = true;
-    memoryPercent = 50;
-  };
-
-  nix.extraOptions = ''
-    extra-sandbox-paths = /var/cache/ccache
-  '';
   # the dir must exist at daemon start and be writable by the build users
   systemd.tmpfiles.rules = [
     "d /var/cache/ccache 0770 root nixbld - -"
@@ -381,11 +373,18 @@
   '';
 
   environment.systemPackages = with pkgs; [
+    # camera: kamoso (KDE camera app) + gstreamer bayer elements - the
+    # ov13b10 v4l2 node delivers packed 10-bit bayer (pgAA), gst bayer2rgb
+    # debayers it live for preview/recording
+    kdePackages.kamoso
+    gst_all_1.gstreamer
+    gst_all_1.gst-plugins-base
+    gst_all_1.gst-plugins-good
+    gst_all_1.gst-plugins-bad
+    v4l-utils
     # live sensor panel: all five sensors + global/ground/local height
     # (runtime band-aid from 2026-11-25 promoted to the tree)
     (pkgs.writeShellScriptBin "sensor-live" (builtins.readFile ./sensor-live.sh))
-    # camera bring-up tooling: media-ctl/cam pipeline checks
-    # (scripts from github.com/nondescriptpointer/fairphone6-wide-camera-linux)
     iw
     tailscale
     htop
@@ -713,26 +712,13 @@
     };
   };
 
-  # plasma lockscreen/OSK: maliit must autostart as kwin's input method
-  # (punch list since 2026-08-18 - without this the phone has NO keyboard at
-  # all, not even on the lockscreen, so login is impossible)
-  # InputMethod must be a desktop file with an ABSOLUTE Exec path: the
-  # upstream desktop file uses bare "Exec=maliit-keyboard" and kwin's
-  # session-start launch of it failed silently on 2026-11-24 even though
-  # the binary was in PATH. verified working via the user-kwinrc override
-  # with this exact absolute form (kwin restart picked it up).
-  environment.etc."xdg/kwinrc".text = ''
-    [Wayland]
-    InputMethod=${pkgs.writeText "maliit-keyboard-absolute.desktop" ''
-      [Desktop Entry]
-      Exec=${pkgs.maliit-keyboard}/bin/maliit-keyboard
-      Name=Maliit Keyboard
-      Type=Application
-    ''}
-  '';
+  # KWin's input method (the on-screen keyboard - lock screen included) is
+  # picked in modules/ukb.nix: fp6-ukb, or maliit with
+  # nixos-fairphone-fp6.ukb.inputMethod = false.
 
-  # maliit-keyboard is launched by kwin with the session environment; without
-  # QT_QPA_PLATFORM it defaults to the X11 plugin and aborts instantly on a
+  # maliit-keyboard (the fallback input method) is launched by kwin with the
+  # session environment; without QT_QPA_PLATFORM it defaults to the X11
+  # plugin and aborts instantly on a
   # wayland-only session (coredump 2026-11-22, no keyboard on the lockscreen)
   environment.sessionVariables.QT_QPA_PLATFORM = "wayland";
 
