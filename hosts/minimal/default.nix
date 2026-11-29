@@ -20,6 +20,8 @@
     ../../modules/gnss.nix
     # extra Unexpected-style keyboard with Ctrl/Alt/Meta + EN/UA/RU (userspace)
     ../../modules/ukb.nix
+    # neovim + the tools the synced AstroNvim config expects
+    ../../modules/nvim.nix
   ];
 
   networking = {
