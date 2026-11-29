@@ -18,6 +18,8 @@
     ../../modules/audio.nix
     # GPS: patched ModemManager for the gnss8 engine + geoclue (userspace only)
     ../../modules/gnss.nix
+    # extra Unexpected-style keyboard with Ctrl/Alt/Meta + EN/UA/RU (userspace)
+    ../../modules/ukb.nix
   ];
 
   networking = {
@@ -708,26 +710,13 @@
     };
   };
 
-  # plasma lockscreen/OSK: maliit must autostart as kwin's input method
-  # (punch list since 2026-08-18 - without this the phone has NO keyboard at
-  # all, not even on the lockscreen, so login is impossible)
-  # InputMethod must be a desktop file with an ABSOLUTE Exec path: the
-  # upstream desktop file uses bare "Exec=maliit-keyboard" and kwin's
-  # session-start launch of it failed silently on 2026-11-24 even though
-  # the binary was in PATH. verified working via the user-kwinrc override
-  # with this exact absolute form (kwin restart picked it up).
-  environment.etc."xdg/kwinrc".text = ''
-    [Wayland]
-    InputMethod=${pkgs.writeText "maliit-keyboard-absolute.desktop" ''
-      [Desktop Entry]
-      Exec=${pkgs.maliit-keyboard}/bin/maliit-keyboard
-      Name=Maliit Keyboard
-      Type=Application
-    ''}
-  '';
+  # KWin's input method (the on-screen keyboard - lock screen included) is
+  # picked in modules/ukb.nix: fp6-ukb, or maliit with
+  # nixos-fairphone-fp6.ukb.inputMethod = false.
 
-  # maliit-keyboard is launched by kwin with the session environment; without
-  # QT_QPA_PLATFORM it defaults to the X11 plugin and aborts instantly on a
+  # maliit-keyboard (the fallback input method) is launched by kwin with the
+  # session environment; without QT_QPA_PLATFORM it defaults to the X11
+  # plugin and aborts instantly on a
   # wayland-only session (coredump 2026-11-22, no keyboard on the lockscreen)
   environment.sessionVariables.QT_QPA_PLATFORM = "wayland";
 

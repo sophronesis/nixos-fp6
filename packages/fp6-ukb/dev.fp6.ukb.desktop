@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Swipe Keyboard
+GenericName=Extra keyboard with Ctrl/Alt/Meta
+Comment=Show or hide the swipe keyboard
+Exec=fp6-ukb
+Icon=input-keyboard-virtual
+Terminal=false
+Categories=Utility;Accessibility;
+StartupNotify=false

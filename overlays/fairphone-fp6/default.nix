@@ -17,6 +17,8 @@ final: prev: {
   # GPS: libqmi git + ModemManager with catcrafts' gnss8 patches (modules/gnss.nix)
   libqmi-fp6 = final.callPackage ../../packages/libqmi-fp6 {};
   modemmanager-fp6 = final.callPackage ../../packages/modemmanager-fp6 {};
+  # Unexpected-style extra keyboard with Ctrl/Alt/Meta (modules/ukb.nix)
+  fp6-ukb = final.callPackage ../../packages/fp6-ukb {};
   kernel-fairphone-fp6 = final.callPackage ../../packages/kernel {};
   pd-mapper = final.callPackage ../../packages/qrtr/pd-mapper.nix {};
   qmic = final.callPackage ../../packages/qrtr/qmic.nix {};
