@@ -436,6 +436,12 @@
     # even without the NetworkManager daemon
     kdePackages.plasma-nm
     maliit-keyboard
+    # apps (2026-11-30). both in cache.nixos.org for aarch64 at this pin.
+    telegram-desktop
+    # Spotify: the official client is x86_64-only. spot is a native
+    # GTK4/libadwaita client (adaptive, phone-sized) on librespot - needs a
+    # Premium account, signs in through the browser (OAuth).
+    spot
   ];
 
   # WiFi fixes for ath11k WCN6750
