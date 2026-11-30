@@ -1,0 +1,150 @@
+diff --git a/implementations/main.cpp b/implementations/main.cpp
+index f879f86..de83954 100644
+--- a/implementations/main.cpp
++++ b/implementations/main.cpp
+@@ -168,6 +168,16 @@ int g_learnMaxFrames = 1;
+ // selects the group to read, but SAVE_DATA writes into the Android group
+ // regardless. Isolation comes from the SFS root, not from this.
+ std::string g_groupPath{fingerprintd::ta::GroupNamespacePath};
++// --gid-for-uid=UID:GID (repeatable). The worker normally hands the caller's
++// uid to the trustlet as the group id. On a phone that dual-boots Android,
++// the fingers Android's primary user enrolled live in group 0, and with the
++// store served read-only this lets a Linux user verify against them without
++// ever writing Android's persist or RPMB. Absent = the uid is the gid.
++std::map<std::uint32_t, std::uint32_t> g_gidForUid;
++std::uint32_t GidFor(std::uint32_t uid) {
++    auto it = g_gidForUid.find(uid);
++    return it == g_gidForUid.end() ? uid : it->second;
++}
+ std::string g_taPath = "/lib/firmware/focal64.mbn";
+ std::string g_cfgPath = "/lib/firmware/fingerprintd.json";
+ // Per-finger actions. Absent by default, which is the feature being off.
+@@ -2109,9 +2119,10 @@ private:
+                 jobs_.pop_front();
+             }
+             cancel_.store(false);
++            const std::uint32_t gid = GidFor(j.uid);
+             switch (j.kind) {
+             case Job::Kind::Claim: {
+-                int n = session_.SetActiveGroup(j.uid);
++                int n = session_.SetActiveGroup(gid);
+                 auto ev = std::make_unique<Event>(Event{ .kind = Event::Kind::ClaimDone });
+                 ev->ok = n >= 0;
+                 ev->templates = n;
+@@ -2121,6 +2132,18 @@ private:
+                 break;
+             }
+             case Job::Kind::Remove: {
++                // A read-only store cannot take a removal: QTEE would try to
++                // unlink the container and rewrite the index, and the
++                // listener refuses both. Do not touch the trustlet at all.
++                if (g_sfsReadOnly || !g_rpmbWrite) {
++                    std::println(std::cerr, "remove: the template store is read-only, nothing removed");
++                    auto ev = std::make_unique<Event>(Event{ .kind = Event::Kind::RemoveDone });
++                    ev->ok = false;
++                    ev->templates = -1;
++                    ev->invocation = j.invocation;
++                    PostEvent(std::move(ev));
++                    break;
++                }
+                 std::vector<std::uint32_t> fids = j.acceptFids;
+                 // "Every finger" is every template in the group, the ones no
+                 // name accounts for included: after a reflash the map is empty
+@@ -2133,18 +2156,18 @@ private:
+                 // of nothing: the client must not hear "done" while the
+                 // templates stay.
+                 bool loaded = true;
+-                if (j.everything && fingerprintd::store::GroupIsManaged(j.uid)) {
+-                    if (session_.SetActiveGroup(j.uid, /*force*/ true) >= 0)
++                if (j.everything && fingerprintd::store::GroupIsManaged(gid)) {
++                    if (session_.SetActiveGroup(gid, /*force*/ true) >= 0)
+                         for (std::uint32_t fid : session_.Unnamed(fids)) fids.push_back(fid);
+                     else
+                         loaded = false;
+                 }
+-                int n = loaded ? session_.RemoveTemplates(j.uid, fids) : -1;
++                int n = loaded ? session_.RemoveTemplates(gid, fids) : -1;
+                 if (loaded)
+                     std::println("remove: {} of {} template(s) removed for uid {}",
+                                  n < 0 ? 0 : n, fids.size(), j.uid);
+                 else
+-                    std::println(std::cerr, "remove: group {} would not load, nothing removed", j.uid);
++                    std::println(std::cerr, "remove: group {} would not load, nothing removed", gid);
+                 auto ev = std::make_unique<Event>(Event{ .kind = Event::Kind::RemoveDone });
+                 ev->ok = n >= 0;
+                 ev->templates = n;
+@@ -2162,7 +2185,7 @@ private:
+                     break;
+                 }
+                 auto o = session_.Enrol(
+-                    j.uid, j.acceptFids, j.tidy, cancel_,
++                    gid, j.acceptFids, j.tidy, cancel_,
+                     [&](int accepted, int total) {
+                         // Logged as well as signalled. A run whose refusals
+                         // exist only as D-Bus traffic cannot be counted from
+@@ -2213,9 +2236,9 @@ private:
+                     PostEvent(std::move(ev));
+                     break;
+                 }
+-                auto o = session_.Verify(j.uid, cancel_, /*maxFrames*/ 600, j.acceptFids);
++                auto o = session_.Verify(gid, cancel_, /*maxFrames*/ 600, j.acceptFids);
+                 while (!o.decided && !o.cancelled && o.presses == 0 && g_standbyWanted.load())
+-                    o = session_.Verify(j.uid, cancel_, /*maxFrames*/ 600, j.acceptFids);
++                    o = session_.Verify(gid, cancel_, /*maxFrames*/ 600, j.acceptFids);
+                 g_standbyRunning.store(false);
+                 std::println("standby verify: {} over {} press(es), {} frame(s)",
+                              o.cancelled ? "cancelled" : !o.decided ? "undecided"
+@@ -2256,11 +2279,11 @@ private:
+                     PostEvent(std::move(ev));
+                     break;
+                 }
+-                auto o = session_.Verify(j.uid, cancel_, /*maxFrames*/ 600, j.acceptFids);
++                auto o = session_.Verify(gid, cancel_, /*maxFrames*/ 600, j.acceptFids);
+                 while (!o.decided && !o.cancelled && o.presses == 0 && j.seq == g_liveOpSeq.load()) {
+                     std::println("verify: {} frame(s), sensor never touched -- still waiting",
+                                  o.frames);
+-                    o = session_.Verify(j.uid, cancel_, /*maxFrames*/ 600, j.acceptFids);
++                    o = session_.Verify(gid, cancel_, /*maxFrames*/ 600, j.acceptFids);
+                 }
+                 std::println("verify: {} over {} press(es), {} frame(s)",
+                              o.cancelled ? "cancelled" : !o.decided ? "undecided"
+@@ -3133,6 +3156,13 @@ void HandleDevice(GDBusMethodInvocation* inv, std::string_view method, GVariant*
+                 if (!one) { ReturnError(inv, "InvalidFingername", "unknown finger"); return; }
+             }
+         }
++        // A read-only store keeps every template, so keep every name too: a
++        // dropped name would stop offering a finger whose template is still
++        // there. Fingers are deleted where they were enrolled.
++        if (g_sfsReadOnly || !g_rpmbWrite) {
++            ReturnError(inv, "Internal", "the template store is read-only; nothing is removed");
++            return;
++        }
+         auto m = LoadMap(uid);
+         if (!m.Readable()) {
+             ReturnError(inv, "Internal", "the finger map could not be read; nothing is removed until it can be");
+@@ -3576,6 +3606,16 @@ int main(int argc, char** argv) {
+         if (a.starts_with("--rescan=")) g_rescan = std::stoi(std::string(a.substr(9)));
+         if (a.starts_with("--reject-budget=")) g_pressRejectBudget = std::stoi(std::string(a.substr(16)));
+         if (a.starts_with("--group-path=")) g_groupPath = a.substr(13);
++        if (a.starts_with("--gid-for-uid=")) {
++            std::string v(a.substr(14));
++            auto colon = v.find(':');
++            if (colon == std::string::npos || colon == 0 || colon + 1 == v.size()) {
++                std::println(std::cerr, "--gid-for-uid wants UID:GID, got '{}'", v);
++                return 1;
++            }
++            g_gidForUid[static_cast<std::uint32_t>(std::stoul(v.substr(0, colon)))] =
++                static_cast<std::uint32_t>(std::stoul(v.substr(colon + 1)));
++        }
+         if (a.starts_with("--samples=")) { g_samples = std::stoi(std::string(a.substr(10))); g_samplesForced = true; }
+         if (a.starts_with("--learn=")) g_learn = a.substr(8) != "0";
+         if (a == "--ta-log") g_taLog = true;
+@@ -3606,6 +3646,8 @@ int main(int argc, char** argv) {
+                  "                                 /etc/fingerprintd/actions.conf, absent = off)\n"
+                  "  --standby-unlock=on|off        unlock the locked session in front by finger,\n"
+                  "                                 via logind (default on)\n"
++                 "  --gid-for-uid=UID:GID          verify UID against trustlet group GID\n"
++                 "                                 (repeatable; e.g. 1000:0 = Android's user 0)\n"
+                  "  --sfs-root=DIR --sfs-writable --rpmb-write   storage policy",
+                  fingerprintd::Version);
+     return 1;
