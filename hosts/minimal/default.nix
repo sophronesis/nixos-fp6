@@ -22,6 +22,9 @@
     ../../modules/ukb.nix
     # neovim + the tools the synced AstroNvim config expects
     ../../modules/nvim.nix
+    # fingerprint: fingerprintd, read-only on android's enrolled fingers
+    # (needs CONFIG_QCOMTEE - inert until /dev/tee0 exists)
+    ../../modules/fingerprint.nix
   ];
 
   networking = {
