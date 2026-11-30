@@ -1,0 +1,28 @@
+From 1cbe41aa192cb5118747c60a51160232841ada82 Mon Sep 17 00:00:00 2001
+From: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+Date: Wed, 29 Jul 2026 01:35:13 +0200
+Subject: [PATCH 11/13] ASoC: codecs: wcd9378: mirror the v2 punctuation fix
+
+One-byte sync with the mainline submission: the clock-stop comment's
+em dash becomes a plain hyphen (the only non-ASCII byte in the
+series).
+---
+ sound/soc/codecs/wcd9378.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/sound/soc/codecs/wcd9378.c b/sound/soc/codecs/wcd9378.c
+index 9f1f08e27..f4bd76661 100644
+--- a/sound/soc/codecs/wcd9378.c
++++ b/sound/soc/codecs/wcd9378.c
+@@ -1204,7 +1204,7 @@ static int wcd9378_bind(struct device *dev)
+ 
+ 	/*
+ 	 * The SDCA function engine dies when the TX bus enters clock-stop
+-	 * and only a codec reset revives it — registers keep their values
++	 * and only a codec reset revives it - registers keep their values
+ 	 * so a regcache sync or a FUNC_ACT re-toggle does not help. The
+ 	 * downstream stack sidesteps the same problem by marking the TX
+ 	 * SoundWire master "qcom,is-always-on"; do the equivalent and
+-- 
+2.56.0
+

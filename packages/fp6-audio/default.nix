@@ -12,12 +12,13 @@
 #   stock vendor_a partition (firmware/aw882xx_acf.bin), sha256 af723973...
 #   = the blob Catcrafts' audio stack was tested with. the amps request it once
 #   at card init and never retry, so it has to be in the firmware tree at boot.
-# - ucm2: card profile (conf.d/milos/<model>.conf) + speaker-only HiFi verb.
+# - ucm2: card profile (conf.d/milos/<model>.conf) + the HiFi verb: speakers
+#   and, since batch A2 (2026-11-30), the handset mic (WCD9378 ADC1 -> TX macro).
 #   consumed through ALSA_CONFIG_UCM2 (modules/audio.nix), not by overriding
 #   alsa-ucm-conf, which alsa-lib symlinks - that would rebuild the audio stack.
 stdenvNoCC.mkDerivation {
   pname = "fp6-audio";
-  version = "2026-11-27";
+  version = "2026-11-30";
 
   src = ./.;
 
@@ -40,7 +41,7 @@ stdenvNoCC.mkDerivation {
   '';
 
   meta = {
-    description = "Fairphone 6 speaker topology, amp profile and UCM";
+    description = "Fairphone 6 audio topology, amp profile and UCM (speakers + mic)";
     license = with lib.licenses; [bsd3 unfree];
     platforms = lib.platforms.linux;
   };

@@ -1,0 +1,478 @@
+From 2dd84f0940471034706d6641e039b72d63d32f75 Mon Sep 17 00:00:00 2001
+From: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+Date: Mon, 27 Jul 2026 18:34:33 +0200
+Subject: [PATCH 08/13] ASoC: codecs: wcd9378: sync with the mainline v2
+ submission
+
+Mirror of work/linux branch wcd9378-v2 (472bc2db00d0): single entry
+point (compute-mode dispatch, qcom,control-device role, merged
+qcom,port-mapping), channel-mapping parsing dropped and ch_info tables
+const, clock rework (bus_config and the hand-rolled base/scale writes
+deleted; prop.clock_reg_supported set, family wcd_bus_config for the
+vendor DIV2 shadow), PM rework (devm_pm_runtime_set_active_enabled
+before component_master_add, 3 s autosuspend, probe-time set_suspended
+dropped as dead code), FUNC_STAT sticky-bit mask, tx_mode_put bounds
+check, mutex_destroy moved to remove, Kconfig style fixes.
+
+Carry deviation (ledgered): open-coded wait_for_completion_timeout for
+sdw_slave_wait_for_init, which the v7.1.2 base predates. The
+sdca-mobile prototype yield hack is deliberately NOT carried here (it
+couples to the prototype DTB; sdca-mobile re-adds it on rebase).
+
+Validated on the FP6 2026-07-27: three clean boots, core-programmed
+clock registers at every attach, tone Goertzel 254.6-1708.4 at 1 kHz,
+hands-off reboot persistence (journal/mic.md).
+---
+ sound/soc/codecs/Kconfig       |   6 +-
+ sound/soc/codecs/wcd9378-sdw.c | 118 ++++++++-------------------------
+ sound/soc/codecs/wcd9378.c     |  75 ++++++---------------
+ sound/soc/codecs/wcd9378.h     |  22 +++---
+ 4 files changed, 65 insertions(+), 156 deletions(-)
+
+diff --git a/sound/soc/codecs/Kconfig b/sound/soc/codecs/Kconfig
+index d902df62b..4034f2b5d 100644
+--- a/sound/soc/codecs/Kconfig
++++ b/sound/soc/codecs/Kconfig
+@@ -2433,15 +2433,15 @@ config SND_SOC_WCD937X_SDW
+ 	  To compile this codec driver say Y or m.
+ 
+ config SND_SOC_WCD9378
+-	depends on SND_SOC_WCD9378_SDW
+ 	tristate
+-	depends on SOUNDWIRE || !SOUNDWIRE
++	depends on SND_SOC_WCD9378_SDW
++	depends on SOUNDWIRE if SOUNDWIRE
+ 	select SND_SOC_WCD_COMMON
+ 
+ config SND_SOC_WCD9378_SDW
+ 	tristate "WCD9378 Codec - SDW"
+-	select SND_SOC_WCD9378
+ 	depends on SOUNDWIRE
++	select SND_SOC_WCD9378
+ 	select REGMAP_SOUNDWIRE
+ 	help
+ 	  The WCD9378 is an audio codec IC connected to the host over
+diff --git a/sound/soc/codecs/wcd9378-sdw.c b/sound/soc/codecs/wcd9378-sdw.c
+index d9a99a6db..5ae98048a 100644
+--- a/sound/soc/codecs/wcd9378-sdw.c
++++ b/sound/soc/codecs/wcd9378-sdw.c
+@@ -35,7 +35,7 @@
+  * they land on channels 1/2/3 of the same master port (SWRM_TX1 on the
+  * FP6). DMIC/MBHC masks per the downstream qcom,tx_swr_ch_map.
+  */
+-static struct wcd_sdw_ch_info wcd9378_sdw_tx_ch_info[] = {
++static const struct wcd_sdw_ch_info wcd9378_sdw_tx_ch_info[] = {
+ 	WCD9378_SDW_CH(WCD9378_ADC1, WCD9378_ADC_1_PORT, BIT(0), BIT(0)),
+ 	WCD9378_SDW_CH(WCD9378_ADC2, WCD9378_ADC_2_PORT, BIT(0), BIT(1)),
+ 	WCD9378_SDW_CH(WCD9378_ADC3, WCD9378_ADC_3_PORT, BIT(0), BIT(2)),
+@@ -48,7 +48,7 @@ static struct wcd_sdw_ch_info wcd9378_sdw_tx_ch_info[] = {
+ 	WCD9378_SDW_CH(WCD9378_DMIC5, WCD9378_DMIC_2_5_PORT, BIT(3), BIT(1)),
+ };
+ 
+-static struct wcd_sdw_ch_info wcd9378_sdw_rx_ch_info[] = {
++static const struct wcd_sdw_ch_info wcd9378_sdw_rx_ch_info[] = {
+ 	WCD9378_SDW_CH(WCD9378_HPH_L, WCD9378_HPH_PORT, BIT(0), BIT(0)),
+ 	WCD9378_SDW_CH(WCD9378_HPH_R, WCD9378_HPH_PORT, BIT(1), BIT(1)),
+ 	WCD9378_SDW_CH(WCD9378_CLSH, WCD9378_CLSH_PORT, BIT(0), BIT(0)),
+@@ -127,39 +127,9 @@ int wcd9378_sdw_hw_params(struct wcd9378_sdw_priv *wcd,
+ }
+ EXPORT_SYMBOL_GPL(wcd9378_sdw_hw_params);
+ 
+-/*
+- * Tell the codec the bus clock: base 19.2 MHz plus a scale (div) per bank.
+- * The downstream driver writes these raw SCP registers on every capture
+- * start; here the bus_config callback covers bank switches.
+- */
+-static int wcd9378_bus_config(struct sdw_slave *slave,
+-			      struct sdw_bus_params *params)
+-{
+-	u8 scale;
+-
+-	switch (params->curr_dr_freq) {
+-	case 4800000:
+-		scale = WCD9378_SWRS_CLK_SCALE_DIV4;
+-		break;
+-	case 9600000:
+-	default:
+-		scale = WCD9378_SWRS_CLK_SCALE_DIV2;
+-		break;
+-	}
+-
+-	sdw_write(slave, WCD9378_SWRS_SCP_HOST_CLK_DIV2_CTL(params->next_bank),
+-		  0x01);
+-	sdw_write(slave, WCD9378_SWRS_SCP_BASE_CLK,
+-		  WCD9378_SWRS_BASE_CLK_19P2MHZ);
+-	sdw_write(slave, WCD9378_SWRS_SCP_BUSCLK_SCALE_BANK0, scale);
+-	sdw_write(slave, WCD9378_SWRS_SCP_BUSCLK_SCALE_BANK1, scale);
+-
+-	return 0;
+-}
+-
+ static const struct sdw_slave_ops wcd9378_slave_ops = {
+ 	.update_status = wcd_update_status,
+-	.bus_config = wcd9378_bus_config,
++	.bus_config = wcd_bus_config,
+ };
+ 
+ static const struct reg_default wcd9378_defaults[] = {
+@@ -343,25 +313,33 @@ static int wcd9378_sdw_probe(struct sdw_slave *pdev,
+ {
+ 	struct device *dev = &pdev->dev;
+ 	struct wcd9378_sdw_priv *wcd;
+-	u8 master_ch_mask[WCD9378_MAX_SWR_CH_IDS];
+-	int master_ch_mask_size = 0;
+-	int ret, i;
++	unsigned int num_ports;
++	int ret;
++
++	/*
++	 * The codec enumerates with this class ID in both of its operating
++	 * modes. In SDCA mode it is a single aggregated slave carrying control
++	 * and data, served by the SDCA driver; this driver handles the mobile
++	 * presentation, where two slaves carry data only.
++	 */
++	if (of_property_read_bool(dev->of_node, "qcom,compute-mode"))
++		return -ENODEV;
+ 
+ 	wcd = devm_kzalloc(dev, sizeof(*wcd), GFP_KERNEL);
+ 	if (!wcd)
+ 		return -ENOMEM;
+ 
++	/* Only the TX slave reaches the codec control register space */
++	wcd->is_tx = of_property_read_bool(dev->of_node, "qcom,control-device");
++
++	if (wcd->is_tx)
++		num_ports = WCD9378_MAX_TX_SWR_PORTS;
++	else
++		num_ports = WCD9378_MAX_SWR_PORTS;
++
+ 	/* Port map index starts at 0, however the data ports start at index 1 */
+-	if (of_property_present(dev->of_node, "qcom,tx-port-mapping")) {
+-		wcd->is_tx = true;
+-		ret = of_property_read_u32_array(dev->of_node, "qcom,tx-port-mapping",
+-						 &pdev->m_port_map[1],
+-						 WCD9378_MAX_TX_SWR_PORTS);
+-	} else {
+-		ret = of_property_read_u32_array(dev->of_node, "qcom,rx-port-mapping",
+-						 &pdev->m_port_map[1],
+-						 WCD9378_MAX_SWR_PORTS);
+-	}
++	ret = of_property_read_u32_array(dev->of_node, "qcom,port-mapping",
++					 &pdev->m_port_map[1], num_ports);
+ 	if (ret < 0)
+ 		dev_info(dev, "Error getting static port mapping for %s (%d)\n",
+ 			 wcd->is_tx ? "TX" : "RX", ret);
+@@ -375,41 +353,13 @@ static int wcd9378_sdw_probe(struct sdw_slave *pdev,
+ 	pdev->prop.simple_clk_stop_capable = true;
+ 	/* The SDCA control space sits above the 16-bit address range */
+ 	pdev->prop.paging_support = true;
+-
+-	memset(master_ch_mask, 0, WCD9378_MAX_SWR_CH_IDS);
+-
+-	if (wcd->is_tx) {
+-		master_ch_mask_size = of_property_count_u8_elems(dev->of_node,
+-								 "qcom,tx-channel-mapping");
+-		master_ch_mask_size = min_t(int, master_ch_mask_size,
+-					    ARRAY_SIZE(wcd9378_sdw_tx_ch_info));
+-
+-		if (master_ch_mask_size > 0)
+-			ret = of_property_read_u8_array(dev->of_node,
+-							"qcom,tx-channel-mapping",
+-							master_ch_mask,
+-							master_ch_mask_size);
+-	} else {
+-		master_ch_mask_size = of_property_count_u8_elems(dev->of_node,
+-								 "qcom,rx-channel-mapping");
+-		master_ch_mask_size = min_t(int, master_ch_mask_size,
+-					    ARRAY_SIZE(wcd9378_sdw_rx_ch_info));
+-
+-		if (master_ch_mask_size > 0)
+-			ret = of_property_read_u8_array(dev->of_node,
+-							"qcom,rx-channel-mapping",
+-							master_ch_mask,
+-							master_ch_mask_size);
+-	}
++	/* Have the core program the SCP bus-clock base/scale registers */
++	pdev->prop.clock_reg_supported = true;
+ 
+ 	if (wcd->is_tx) {
+ 		pdev->prop.source_ports = GENMASK(WCD9378_MAX_TX_SWR_PORTS, 1);
+ 		pdev->prop.src_dpn_prop = wcd9378_dpn_prop;
+-		wcd->ch_info = &wcd9378_sdw_tx_ch_info[0];
+-
+-		for (i = 0; i < master_ch_mask_size; i++)
+-			wcd->ch_info[i].master_ch_mask = WCD9378_SWRM_CH_MASK(master_ch_mask[i]);
+-
++		wcd->ch_info = wcd9378_sdw_tx_ch_info;
+ 		pdev->prop.wake_capable = true;
+ 
+ 		wcd->regmap = devm_regmap_init_sdw(pdev, &wcd9378_regmap_config);
+@@ -422,20 +372,10 @@ static int wcd9378_sdw_probe(struct sdw_slave *pdev,
+ 	} else {
+ 		pdev->prop.sink_ports = GENMASK(WCD9378_MAX_SWR_PORTS, 1);
+ 		pdev->prop.sink_dpn_prop = wcd9378_dpn_prop;
+-		wcd->ch_info = &wcd9378_sdw_rx_ch_info[0];
+-
+-		for (i = 0; i < master_ch_mask_size; i++)
+-			wcd->ch_info[i].master_ch_mask = WCD9378_SWRM_CH_MASK(master_ch_mask[i]);
++		wcd->ch_info = wcd9378_sdw_rx_ch_info;
+ 	}
+ 
+-	ret = component_add(dev, &wcd_sdw_component_ops);
+-	if (ret)
+-		return ret;
+-
+-	/* Set suspended until aggregate device is bind */
+-	pm_runtime_set_suspended(dev);
+-
+-	return 0;
++	return component_add(dev, &wcd_sdw_component_ops);
+ }
+ 
+ static void wcd9378_sdw_remove(struct sdw_slave *pdev)
+diff --git a/sound/soc/codecs/wcd9378.c b/sound/soc/codecs/wcd9378.c
+index 38acb6b20..3d10ecdfe 100644
+--- a/sound/soc/codecs/wcd9378.c
++++ b/sound/soc/codecs/wcd9378.c
+@@ -4,7 +4,7 @@
+  *
+  * Qualcomm WCD9378 audio codec driver.
+  *
+- * The WCD9378 pairs a WCD937x-compatible analog core with SDCA-style
++ * The WCD9378 pairs a WCD937x-compatible analog core with SDCA
+  * function blocks (SmartMIC0/1/2, SmartJACK, SmartAMP) whose built-in
+  * sequencers perform the analog power-up/down autonomously: capture is
+  * started by programming the ADC usage mode (ITxx_USAGE), requesting
+@@ -28,6 +28,7 @@
+ #include <linux/soundwire/sdw.h>
+ #include <linux/soundwire/sdw_registers.h>
+ #include <linux/soundwire/sdw_type.h>
++#include <sound/sdca_function.h>
+ #include <sound/soc.h>
+ #include <sound/soc-dapm.h>
+ #include <sound/tlv.h>
+@@ -180,14 +181,16 @@ static void wcd9378_class_load(struct snd_soc_component *component)
+ 	snd_soc_component_write(component, WCD9378_SMP_AMP_FUNC_ACT, 0x00);
+ 	snd_soc_component_write(component, WCD9378_SMP_AMP_FUNC_ACT, 0x01);
+ 	usleep_range(20000, 20010);
+-	snd_soc_component_write(component, WCD9378_SMP_AMP_FUNC_STAT, 0xff);
++	snd_soc_component_write(component, WCD9378_SMP_AMP_FUNC_STAT,
++				WCD9378_FUNC_STAT_STICKY_MASK);
+ 
+ 	snd_soc_component_write(component, WCD9378_SMP_JACK_FUNC_ACT, 0x00);
+ 	snd_soc_component_write(component, WCD9378_SMP_JACK_FUNC_ACT, 0x01);
+ 	usleep_range(30000, 30010);
+ 	snd_soc_component_update_bits(component, WCD9378_CMT_GRP_MASK,
+ 				      0xff, 0x02);
+-	snd_soc_component_write(component, WCD9378_SMP_JACK_FUNC_STAT, 0xff);
++	snd_soc_component_write(component, WCD9378_SMP_JACK_FUNC_STAT,
++				WCD9378_FUNC_STAT_STICKY_MASK);
+ 
+ 	for (i = 0; i < 3; i++) {
+ 		snd_soc_component_write(component,
+@@ -196,7 +199,8 @@ static void wcd9378_class_load(struct snd_soc_component *component)
+ 					WCD9378_SMP_MIC_FUNC_ACT(i), 0x01);
+ 		usleep_range(5000, 5010);
+ 		snd_soc_component_write(component,
+-					WCD9378_SMP_MIC_FUNC_STAT(i), 0xff);
++					WCD9378_SMP_MIC_FUNC_STAT(i),
++					WCD9378_FUNC_STAT_STICKY_MASK);
+ 	}
+ }
+ 
+@@ -372,49 +376,12 @@ static u32 wcd9378_get_mode_val(struct wcd9378_priv *wcd9378, int adc)
+ 	}
+ }
+ 
+-/*
+- * Indicate the bus clock to the codec through the standard SCP
+- * BusClock_Base/Scale registers. The TX sequencers clock off the
+- * SoundWire bus clock and stall without this; the downstream driver
+- * writes these on every capture start and clears them on the last
+- * teardown.
+- */
+ /* Actual bus clock is half the SoundWire double-rate frequency */
+ static unsigned int wcd9378_tx_bus_clk(struct wcd9378_priv *wcd9378)
+ {
+ 	return wcd9378->tx_sdw_dev->bus->params.curr_dr_freq / 2;
+ }
+ 
+-static void wcd9378_swr_clk_indicate(struct wcd9378_priv *wcd9378, bool enable)
+-{
+-	struct sdw_slave *tx = wcd9378->tx_sdw_dev;
+-	u8 scale;
+-
+-	if (enable) {
+-		if (wcd9378_tx_bus_clk(wcd9378) >= 9600000)
+-			scale = WCD9378_SWRS_CLK_SCALE_DIV2;
+-		else
+-			scale = WCD9378_SWRS_CLK_SCALE_DIV4;
+-
+-		/*
+-		 * The downstream master broadcasts HOST_CLK_DIV2_CTL = 0x01
+-		 * (both banks) on every capture start; the sequencer does not
+-		 * power up without it.
+-		 */
+-		sdw_write(tx, WCD9378_SWRS_SCP_HOST_CLK_DIV2_CTL(0), 0x01);
+-		sdw_write(tx, WCD9378_SWRS_SCP_HOST_CLK_DIV2_CTL(1), 0x01);
+-		sdw_write(tx, WCD9378_SWRS_SCP_BASE_CLK,
+-			  WCD9378_SWRS_BASE_CLK_19P2MHZ);
+-		sdw_write(tx, WCD9378_SWRS_SCP_BUSCLK_SCALE_BANK0, scale);
+-		sdw_write(tx, WCD9378_SWRS_SCP_BUSCLK_SCALE_BANK1, scale);
+-		sdw_write(tx, SDW_SCP_COMMIT, 0x02);
+-	} else {
+-		sdw_write(tx, WCD9378_SWRS_SCP_BASE_CLK, 0x00);
+-		sdw_write(tx, WCD9378_SWRS_SCP_BUSCLK_SCALE_BANK0, 0x00);
+-		sdw_write(tx, WCD9378_SWRS_SCP_BUSCLK_SCALE_BANK1, 0x00);
+-	}
+-}
+-
+ #define WCD9378_SYS_USAGE_TX_MASK	(BIT(WCD9378_SYS_USAGE_TX2_AMIC4) | \
+ 					 BIT(WCD9378_SYS_USAGE_TX2_AMIC1) | \
+ 					 BIT(WCD9378_SYS_USAGE_TX1_AMIC3) | \
+@@ -473,8 +440,6 @@ static int wcd9378_tx_sequencer_enable(struct snd_soc_dapm_widget *w,
+ 					      WCD9378_PDE_PS0_ON);
+ 		usleep_range(800, 810);
+ 
+-		wcd9378_swr_clk_indicate(wcd9378, true);
+-
+ 		if (fn->hpf_reg)
+ 			snd_soc_component_update_bits(component, fn->hpf_reg,
+ 						      fn->hpf_mask, 0x00);
+@@ -512,9 +477,6 @@ static int wcd9378_tx_sequencer_enable(struct snd_soc_dapm_widget *w,
+ 		usleep_range(800, 810);
+ 		wcd9378_sys_usage_update(component, sys_bit, false);
+ 		wcd9378->tx_sys_bit[adc] = -1;
+-
+-		if (!(wcd9378->sys_usage_mask & WCD9378_SYS_USAGE_TX_MASK))
+-			wcd9378_swr_clk_indicate(wcd9378, false);
+ 		break;
+ 	}
+ 
+@@ -770,6 +732,9 @@ static int wcd9378_tx_mode_put(struct snd_kcontrol *kcontrol,
+ 	int adc = e->shift_l;
+ 	u32 mode_val = ucontrol->value.enumerated.item[0];
+ 
++	if (mode_val >= e->items)
++		return -EINVAL;
++
+ 	if (mode_val == wcd9378->tx_mode[adc])
+ 		return 0;
+ 
+@@ -982,10 +947,10 @@ static void wcd9378_set_micb_usage_vals(struct snd_soc_component *component)
+ 
+ static int wcd9378_soc_codec_probe(struct snd_soc_component *component)
+ {
++	unsigned long time_left;
+ 	struct wcd9378_priv *wcd9378 = snd_soc_component_get_drvdata(component);
+ 	struct device *dev = component->dev;
+ 	unsigned int part0 = 0, part1 = 0;
+-	unsigned long time_left;
+ 	int ret;
+ 
+ 	/*
+@@ -1268,7 +1233,6 @@ static void wcd9378_unbind(struct device *dev)
+ 	device_link_remove(dev, wcd9378->rxdev);
+ 	device_link_remove(wcd9378->rxdev, wcd9378->txdev);
+ 	component_unbind_all(dev, wcd9378);
+-	mutex_destroy(&wcd9378->micb_lock);
+ 	put_device(wcd9378->txdev);
+ 	put_device(wcd9378->rxdev);
+ }
+@@ -1344,15 +1308,17 @@ static int wcd9378_probe(struct platform_device *pdev)
+ 
+ 	wcd9378_reset(wcd9378);
+ 
++	pm_runtime_set_autosuspend_delay(dev, 3000);
++	pm_runtime_use_autosuspend(dev);
++	ret = devm_pm_runtime_set_active_enabled(dev);
++	if (ret)
++		return ret;
++
+ 	ret = component_master_add_with_match(dev, &wcd9378_comp_ops, match);
+ 	if (ret)
+ 		return ret;
+ 
+-	pm_runtime_set_autosuspend_delay(dev, 1000);
+-	pm_runtime_use_autosuspend(dev);
+ 	pm_runtime_mark_last_busy(dev);
+-	pm_runtime_set_active(dev);
+-	pm_runtime_enable(dev);
+ 	pm_runtime_idle(dev);
+ 
+ 	return 0;
+@@ -1361,12 +1327,11 @@ static int wcd9378_probe(struct platform_device *pdev)
+ static void wcd9378_remove(struct platform_device *pdev)
+ {
+ 	struct device *dev = &pdev->dev;
++	struct wcd9378_priv *wcd9378 = dev_get_drvdata(dev);
+ 
+ 	component_master_del(dev, &wcd9378_comp_ops);
+ 
+-	pm_runtime_disable(dev);
+-	pm_runtime_set_suspended(dev);
+-	pm_runtime_dont_use_autosuspend(dev);
++	mutex_destroy(&wcd9378->micb_lock);
+ }
+ 
+ static const struct of_device_id wcd9378_of_match[] = {
+diff --git a/sound/soc/codecs/wcd9378.h b/sound/soc/codecs/wcd9378.h
+index fb9e79259..5aae576fb 100644
+--- a/sound/soc/codecs/wcd9378.h
++++ b/sound/soc/codecs/wcd9378.h
+@@ -8,7 +8,7 @@
+  * address space (bit 30 set, SDCA function number in bits 25:22), accessed
+  * through the TX SoundWire slave. The analog core registers (function 0,
+  * implementation-defined region at +0x180000) are layout-compatible with
+- * the WCD937x family; on top of that the chip adds SDCA-style functions
++ * the WCD937x family; on top of that the chip adds SDCA functions
+  * (SmartMIC0/1/2, SmartJACK, SmartAMP) whose sequencers drive the analog
+  * power-up autonomously.
+  */
+@@ -26,6 +26,12 @@
+ #define WCD9378_FUNC_EXT_ID_1			0x40000049
+ #define WCD9378_FUNC_EXT_VER			0x40000050
+ #define WCD9378_FUNC_STAT			0x40080000
++
++/*
++ * FUNC_STAT sticky (write-1-to-clear) bits are everything except the
++ * live FUNCTION_BUSY flag, as in sound/soc/sdca.
++ */
++#define WCD9378_FUNC_STAT_STICKY_MASK		((u8)~SDCA_CTL_ENTITY_0_FUNCTION_BUSY)
+ #define WCD9378_DEV_MANU_ID_0			0x40100060
+ #define WCD9378_DEV_MANU_ID_1			0x40100061
+ #define WCD9378_DEV_PART_ID_0			0x40100068
+@@ -131,16 +137,14 @@
+  * sdw_write() directly. Bus clock indication towards the codec and
+  * SDCA interrupt type configuration.
+  */
+-#define WCD9378_SWRS_SCP_BASE_CLK		0x4d
+-#define WCD9378_SWRS_SCP_BUSCLK_SCALE_BANK0	0x62
+-#define WCD9378_SWRS_SCP_BUSCLK_SCALE_BANK1	0x72
++/*
++ * Vendor bus-interface registers of the slave itself, in the direct
++ * (unpaged) SoundWire address space - distinct from the paged codec
++ * control space all other registers in this file live in.
++ */
+ #define WCD9378_SWRS_SCP_SDCA_INTRTYPE_1	0xf4
+ #define WCD9378_SWRS_SCP_SDCA_INTRTYPE_2	0xf8
+ #define WCD9378_SWRS_SCP_SDCA_INTRTYPE_3	0xfc
+-#define WCD9378_SWRS_SCP_HOST_CLK_DIV2_CTL(m)	(0xe0 + 0x10 * (m))
+-#define WCD9378_SWRS_BASE_CLK_19P2MHZ		0x01
+-#define WCD9378_SWRS_CLK_SCALE_DIV2		0x02	/* 9.6 MHz */
+-#define WCD9378_SWRS_CLK_SCALE_DIV4		0x03	/* 4.8 MHz */
+ 
+ /* ITxx_USAGE ADC mode values */
+ #define WCD9378_ADC_USAGE_HIFI			0x01
+@@ -219,7 +223,7 @@ struct wcd9378_sdw_priv {
+ 	struct sdw_stream_config sconfig;
+ 	struct sdw_stream_runtime *sruntime;
+ 	struct sdw_port_config port_config[WCD9378_MAX_SWR_PORTS];
+-	struct wcd_sdw_ch_info *ch_info;
++	const struct wcd_sdw_ch_info *ch_info;
+ 	bool port_enable[WCD9378_MAX_SWR_CH_IDS];
+ 	unsigned int master_channel_map[SDW_MAX_PORTS];
+ 	int active_ports;
+-- 
+2.56.0
+
