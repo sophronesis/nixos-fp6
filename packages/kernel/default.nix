@@ -61,7 +61,18 @@
       # 7.1.2 source (2026-11-30): TZMEM stays GENERIC. that is exactly
       # catcrafts' shipping milos config (fp6-img, 7.3.0: QCOMTEE=m + GENERIC),
       # where the fingerprint works.
+      # mic (batch A2, packages/kernel/patches/a2-mic): the WCD9378 codec on
+      # SoundWire + the LPASS TX/RX/VA macros. milos.dtsi already has the macro
+      # and soundwire nodes; the a2 dts patches enable swr1/swr2 and add the
+      # codec + capture dai-link. checked with olddefconfig on the phone's
+      # /proc/config.gz (2026-11-30): all five stick, WCD_COMMON,
+      # LPASS_MACRO_COMMON and REGMAP_SOUNDWIRE come in by select.
       cat >> config <<'EOF'
+CONFIG_SOUNDWIRE_QCOM=m
+CONFIG_SND_SOC_LPASS_VA_MACRO=m
+CONFIG_SND_SOC_LPASS_RX_MACRO=m
+CONFIG_SND_SOC_LPASS_TX_MACRO=m
+CONFIG_SND_SOC_WCD9378_SDW=m
 CONFIG_QCOMTEE=m
 CONFIG_DRM_PANEL_NOVATEK_NT37705=y
 CONFIG_BACKLIGHT_CLASS_DEVICE=y
@@ -122,7 +133,25 @@ in
     # 1-line Senary MI2S DAI-format case for the 7.1.2 machine driver.
     # all 14 apply at fuzz 0 on top of c1-c2 and cross-compile clean (W=1).
     # userspace half: packages/fp6-audio + modules/audio.nix.
-    ++ map (p: { patch = p; }) (lib.filesystem.listFilesRecursive ./patches/a1-speakers);
+    ++ map (p: { patch = p; }) (lib.filesystem.listFilesRecursive ./patches/a1-speakers)
+    # batch A2 - handset mic (2026-11-30): catcrafts' `mic` branch (13 commits,
+    # 2026-10-31) = the WCD9378 SoundWire codec driver (skeleton -> TX/capture
+    # -> mainline v1/v2 syncs -> TX clock-stop, 1.5 dB gain TLV, reset on
+    # re-probe) + fp6 dts: swr1 (RX) / swr2 (TX) with the codec's two slaves,
+    # the codec node (reset gpio162) and a "WCD Capture" dai-link on
+    # TX_CODEC_DMA_TX_3. exported with git format-patch after `git am` on top
+    # of c1-c2 + a1: all 13 apply clean, and the codec, macros, soundwire
+    # and fp6 dtb cross-compile clean (gcc 16.2, W=1). userspace half: the Mic
+    # device in packages/fp6-audio's UCM.
+    # 0014-0017: the soundwire/qcom.c commits from combined-stable that 7.1.2
+    # lacks. first boot without them (2026-11-30): card + both WCD9378 slaves
+    # up, capture path powered, but digital silence (-92 dBFS) and "no bus
+    # MCLK ... Slave initialization failed: -22". the codec's whole register
+    # map is SDCA-paged and the controller never programmed SCP_AddrPage, so
+    # every access landed in page 0 (0016), and the bus never reported its
+    # mclk (0017). 0014/0015 = the sruntime/port-exhaustion fixes they sit on.
+    # all four apply clean after 0013, qcom.o cross-compiles clean (W=1).
+    ++ map (p: { patch = p; }) (lib.filesystem.listFilesRecursive ./patches/a2-mic);
     modDirVersion = modDirVersion;
     src = kernelSrc;
     # Build with clang/LLVM as pmOS does - via ccache: the cache dir is

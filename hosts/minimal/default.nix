@@ -156,20 +156,29 @@
   # the old hardcoded-192.168.2.1 killer is retired) and on 4 consecutive
   # failures bounces ONLY the wlan0 interface + re-applies the ath11k cure.
   # NetworkManager is never restarted (that was the network-death cycle).
+  # 2026-11-30 fix: awk was not on the unit's path, so `gw` was always empty
+  # and every check counted as a failure - it bounced wlan0 every ~68 s
+  # since it was added (91 "awk: command not found" in 26 min of one boot),
+  # and each bounce dropped the 5 GHz BSS (wpa_supplicant ignore-lists it
+  # for 10 s) for 2.4 GHz. now: gawk on the path, the gateway of wlan0's own
+  # default route (not whichever default wins - the modem has one too), and
+  # no wlan0 default route = not connected = nothing to heal.
   systemd.services.fp6-wifi-selfheal = {
     description = "FP6 wifi self-heal: bounce wlan0 when the gateway goes silent";
     after = [ "network-online.target" ];
     wants = [ "network-online.target" ];
     wantedBy = [ "multi-user.target" ];
-    path = [ pkgs.iproute2 pkgs.iputils pkgs.iw ];
+    path = [ pkgs.iproute2 pkgs.iputils pkgs.iw pkgs.gawk ];
     serviceConfig = {
       Type = "simple";
       User = "root";
       ExecStart = pkgs.writeShellScript "fp6-wifi-selfheal" ''
         fails=0
         while true; do
-          gw=$(ip route show default 2>/dev/null | awk '/default/{print $3; exit}')
-          if [ -n "$gw" ] && ping -c1 -W3 -I wlan0 "$gw" >/dev/null 2>&1; then
+          gw=$(ip -4 route show default dev wlan0 2>/dev/null | awk '{print $3; exit}')
+          if [ -z "$gw" ]; then
+            fails=0
+          elif ping -c1 -W3 -I wlan0 "$gw" >/dev/null 2>&1; then
             fails=0
           else
             fails=$((fails+1))
@@ -427,6 +436,12 @@
     # even without the NetworkManager daemon
     kdePackages.plasma-nm
     maliit-keyboard
+    # apps (2026-11-30). both in cache.nixos.org for aarch64 at this pin.
+    telegram-desktop
+    # Spotify: the official client is x86_64-only. spot is a native
+    # GTK4/libadwaita client (adaptive, phone-sized) on librespot - needs a
+    # Premium account, signs in through the browser (OAuth).
+    spot
   ];
 
   # WiFi fixes for ath11k WCN6750

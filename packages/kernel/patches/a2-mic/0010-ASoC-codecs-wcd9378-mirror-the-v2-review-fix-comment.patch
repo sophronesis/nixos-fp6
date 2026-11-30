@@ -1,0 +1,193 @@
+From 981d07484140644778f4f465d2c6d1d2e385c32c Mon Sep 17 00:00:00 2001
+From: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+Date: Tue, 28 Jul 2026 21:55:14 +0200
+Subject: [PATCH 10/13] ASoC: codecs: wcd9378: mirror the v2 review-fix
+ comments
+
+Comment-only sync with the mainline wcd9378-v2 respin after its
+pre-send review: sys-usage semantics, class-load step labels,
+probe/bind flow, wcd-common runtime-PM pointer in the sdw remove
+path, sequencer wording in the file-top comment, merged vendor
+bus-interface register comment in wcd9378.h, device-ID wording in
+the sdw probe. No functional change; the flow comment sits above
+the ledgered open-coded wait_for_init deviation.
+---
+ sound/soc/codecs/wcd9378-sdw.c | 14 ++++++++----
+ sound/soc/codecs/wcd9378.c     | 41 +++++++++++++++++++++++++---------
+ sound/soc/codecs/wcd9378.h     | 14 ++++--------
+ 3 files changed, 44 insertions(+), 25 deletions(-)
+
+diff --git a/sound/soc/codecs/wcd9378-sdw.c b/sound/soc/codecs/wcd9378-sdw.c
+index 5ae98048a..453e12775 100644
+--- a/sound/soc/codecs/wcd9378-sdw.c
++++ b/sound/soc/codecs/wcd9378-sdw.c
+@@ -317,10 +317,11 @@ static int wcd9378_sdw_probe(struct sdw_slave *pdev,
+ 	int ret;
+ 
+ 	/*
+-	 * The codec enumerates with this class ID in both of its operating
+-	 * modes. In SDCA mode it is a single aggregated slave carrying control
+-	 * and data, served by the SDCA driver; this driver handles the mobile
+-	 * presentation, where two slaves carry data only.
++	 * The codec enumerates with the same device ID in both of its
++	 * operating modes. In SDCA mode it is a single aggregated slave
++	 * carrying control and data, served by the SDCA driver; this
++	 * driver handles the mobile presentation, where the codec is
++	 * split over an RX and a TX slave.
+ 	 */
+ 	if (of_property_read_bool(dev->of_node, "qcom,compute-mode"))
+ 		return -ENODEV;
+@@ -382,6 +383,11 @@ static void wcd9378_sdw_remove(struct sdw_slave *pdev)
+ {
+ 	struct device *dev = &pdev->dev;
+ 
++	/*
++	 * Runtime PM for the slave is enabled in wcd-common's component
++	 * bind and disabled in its unbind, which this component_del()
++	 * triggers when the aggregate device tears down.
++	 */
+ 	component_del(dev, &wcd_sdw_component_ops);
+ }
+ 
+diff --git a/sound/soc/codecs/wcd9378.c b/sound/soc/codecs/wcd9378.c
+index 3d10ecdfe..9f1f08e27 100644
+--- a/sound/soc/codecs/wcd9378.c
++++ b/sound/soc/codecs/wcd9378.c
+@@ -9,7 +9,10 @@
+  * sequencers perform the analog power-up/down autonomously: capture is
+  * started by programming the ADC usage mode (ITxx_USAGE), requesting
+  * power state 0 on the function's PDE, and letting the sequencer ramp
+- * the micbias selected through SMx_MB_SEL.
++ * the micbias selected through SMx_MB_SEL. The sequencers are a vendor
++ * layer behind the SDCA-shaped controls: a power-state request starts
++ * an autonomous multi-step analog program, rather than the plain byte
++ * accesses of generic SDCA.
+  *
+  * TX/capture paths only for now; RX (earpiece/headphone), MBHC and the
+  * SmartAMP function are not implemented.
+@@ -55,7 +58,13 @@ enum {
+ 	MICB_DISABLE,
+ };
+ 
+-/* sys-usage capability bits (SYS_USAGE_CTRL profile contents) */
++/*
++ * sys-usage capability bits. SYS_USAGE_CTRL is a vendor register in
++ * the sequencer block (not an SDCA control) selecting one of 13 canned
++ * "active entity set" profiles; these are the capabilities a profile
++ * can advertise, and wcd9378_sys_usage_profiles[] below maps each
++ * profile to the set it provides. Names from the downstream driver.
++ */
+ enum {
+ 	WCD9378_SYS_USAGE_CLASS_AB = 0,
+ 	WCD9378_SYS_USAGE_TX1_FOR_JACK,
+@@ -150,8 +159,9 @@ static const struct wcd9378_smp_fn wcd9378_smp_jack_adc2 = {
+ 
+ /*
+  * Measured acoustically on the FP6: the TX gain field steps 1.5 dB per
+- * code (+6 dB per 4 codes, +30 dB over the full 0..20 range). The
+- * wcd937x-family drivers claim 0.25 dB steps for the same field.
++ * code (+6 dB per 4 codes, +30 dB over the full 0..20 range), as does
++ * mainline wcd938x; the wcd937x and wcd939x drivers claim 0.25 dB
++ * steps for the same field.
+  */
+ static const DECLARE_TLV_DB_SCALE(analog_gain, 0, 150, 0);
+ 
+@@ -178,12 +188,17 @@ static void wcd9378_class_load(struct snd_soc_component *component)
+ 	 * codec; once it dies (bus clock-stop) no register write
+ 	 * revives it, see the TX bus PM hold in wcd9378_bind().
+ 	 */
++	/* SmartAMP: activation edge, class-load delay, clear the stickies */
+ 	snd_soc_component_write(component, WCD9378_SMP_AMP_FUNC_ACT, 0x00);
+ 	snd_soc_component_write(component, WCD9378_SMP_AMP_FUNC_ACT, 0x01);
+ 	usleep_range(20000, 20010);
+ 	snd_soc_component_write(component, WCD9378_SMP_AMP_FUNC_STAT,
+ 				WCD9378_FUNC_STAT_STICKY_MASK);
+ 
++	/*
++	 * SmartJACK: same steps, plus the commit-group assignment the
++	 * downstream driver makes during its class load.
++	 */
+ 	snd_soc_component_write(component, WCD9378_SMP_JACK_FUNC_ACT, 0x00);
+ 	snd_soc_component_write(component, WCD9378_SMP_JACK_FUNC_ACT, 0x01);
+ 	usleep_range(30000, 30010);
+@@ -192,6 +207,7 @@ static void wcd9378_class_load(struct snd_soc_component *component)
+ 	snd_soc_component_write(component, WCD9378_SMP_JACK_FUNC_STAT,
+ 				WCD9378_FUNC_STAT_STICKY_MASK);
+ 
++	/* SmartMIC0/1/2: same steps per mic function */
+ 	for (i = 0; i < 3; i++) {
+ 		snd_soc_component_write(component,
+ 					WCD9378_SMP_MIC_FUNC_ACT(i), 0x00);
+@@ -382,13 +398,6 @@ static unsigned int wcd9378_tx_bus_clk(struct wcd9378_priv *wcd9378)
+ 	return wcd9378->tx_sdw_dev->bus->params.curr_dr_freq / 2;
+ }
+ 
+-#define WCD9378_SYS_USAGE_TX_MASK	(BIT(WCD9378_SYS_USAGE_TX2_AMIC4) | \
+-					 BIT(WCD9378_SYS_USAGE_TX2_AMIC1) | \
+-					 BIT(WCD9378_SYS_USAGE_TX1_AMIC3) | \
+-					 BIT(WCD9378_SYS_USAGE_TX1_AMIC2) | \
+-					 BIT(WCD9378_SYS_USAGE_TX0_AMIC2) | \
+-					 BIT(WCD9378_SYS_USAGE_TX0_AMIC1))
+-
+ static int wcd9378_tx_sequencer_enable(struct snd_soc_dapm_widget *w,
+ 				       struct snd_kcontrol *kcontrol,
+ 				       int event)
+@@ -953,6 +962,16 @@ static int wcd9378_soc_codec_probe(struct snd_soc_component *component)
+ 	unsigned int part0 = 0, part1 = 0;
+ 	int ret;
+ 
++	/*
++	 * Flow up to this point: the two sdw probes registered
++	 * components; the platform probe reset the codec and added the
++	 * component master, whose bind then bound the slaves and
++	 * registered this snd_soc component. io_init() below programs
++	 * the analog core and must hit an enumerated codec with the bus
++	 * clock indicated, so first wait out the TX slave's
++	 * post-reset (re-)enumeration; this codec probe is the earliest
++	 * point where all of that holds.
++	 */
+ 	/*
+ 	 * Mainline uses sdw_slave_wait_for_init() here; the v7.1.2 base
+ 	 * predates that helper, open-code it.
+diff --git a/sound/soc/codecs/wcd9378.h b/sound/soc/codecs/wcd9378.h
+index 5aae576fb..b28d541b4 100644
+--- a/sound/soc/codecs/wcd9378.h
++++ b/sound/soc/codecs/wcd9378.h
+@@ -51,7 +51,6 @@
+ #define WCD9378_ANA_TX_CH3			0x40180010
+ #define WCD9378_ANA_TX_CH3_HPF			0x40180011
+ #define WCD9378_ANA_TX_CH3_HPF3_INIT		BIT(6)
+-#define WCD9378_ANA_TX_GAIN_MASK		GENMASK(4, 0)
+ #define WCD9378_ANA_MICB1			0x40180022
+ #define WCD9378_ANA_MICB2			0x40180023
+ #define WCD9378_ANA_MICB2_RAMP			0x40180024
+@@ -133,14 +132,10 @@
+ #define WCD9378_MAX_REGISTER			0x41900070
+ 
+ /*
+- * Raw (16-bit, non-paged) Qualcomm slave SCP registers, written with
+- * sdw_write() directly. Bus clock indication towards the codec and
+- * SDCA interrupt type configuration.
+- */
+-/*
+- * Vendor bus-interface registers of the slave itself, in the direct
+- * (unpaged) SoundWire address space - distinct from the paged codec
+- * control space all other registers in this file live in.
++ * Vendor bus-interface registers of the slave itself: raw 16-bit
++ * addresses in the direct (unpaged) SoundWire address space, written
++ * with sdw_write() directly - distinct from the paged codec control
++ * space all other registers in this file live in.
+  */
+ #define WCD9378_SWRS_SCP_SDCA_INTRTYPE_1	0xf4
+ #define WCD9378_SWRS_SCP_SDCA_INTRTYPE_2	0xf8
+@@ -173,7 +168,6 @@
+ 
+ #define WCD9378_MAX_MICBIAS			3
+ #define WCD9378_MAX_SWR_CH_IDS			15
+-#define WCD9378_SWRM_CH_MASK(ch_idx)		BIT((ch_idx) - 1)
+ 
+ enum wcd9378_tx_sdw_ports {
+ 	WCD9378_ADC_1_PORT = 1,
+-- 
+2.56.0
+

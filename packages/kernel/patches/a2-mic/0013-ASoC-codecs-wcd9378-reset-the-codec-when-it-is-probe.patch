@@ -1,0 +1,68 @@
+From 96b75a40e0df4e3ad6ceb8dc29e845a99c9c7bc7 Mon Sep 17 00:00:00 2001
+From: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+Date: Tue, 6 Oct 2026 22:37:23 +0200
+Subject: [PATCH 13/13] ASoC: codecs: wcd9378: reset the codec when it is
+ probed again
+
+The function engine only boots on a freshly reset codec and does not
+survive the TX bus going away. After the SoundWire controllers were
+removed and probed again the capture path stays down:
+
+  wcd9378_codec audio-codec: TX0 sequencer not in PS0 (act_ps 0x3, bus 19200000 Hz)
+
+Reset the codec on every component probe after the first, wait until
+the bus has seen the slave drop and let the existing wait sit out the
+re-enumeration.
+
+Signed-off-by: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+Assisted-by: LLM
+---
+ sound/soc/codecs/wcd9378.c | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+
+diff --git a/sound/soc/codecs/wcd9378.c b/sound/soc/codecs/wcd9378.c
+index 6ccba4bda..1e9dc43c7 100644
+--- a/sound/soc/codecs/wcd9378.c
++++ b/sound/soc/codecs/wcd9378.c
+@@ -21,6 +21,7 @@
+ #include <linux/component.h>
+ #include <linux/device.h>
+ #include <linux/gpio/consumer.h>
++#include <linux/iopoll.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
+ #include <linux/platform_device.h>
+@@ -107,6 +108,7 @@ struct wcd9378_priv {
+ 	bool tx_is_jack[3];
+ 	u32 tx_mode[3];
+ 	struct gpio_desc *reset_gpio;
++	bool codec_probed;
+ };
+ 
+ static const char * const wcd9378_supplies[] = {
+@@ -972,6 +974,22 @@ static int wcd9378_soc_codec_probe(struct snd_soc_component *component)
+ 	 * post-reset (re-)enumeration; this codec probe is the earliest
+ 	 * point where all of that holds.
+ 	 */
++	/*
++	 * The function engine only boots on a freshly reset codec, and after
++	 * the first probe it has either booted already or died with the TX
++	 * bus. Reset the codec again and, once the bus has seen the slave
++	 * drop, let the wait below sit out its re-enumeration.
++	 */
++	if (wcd9378->codec_probed) {
++		enum sdw_slave_status status;
++
++		wcd9378_reset(wcd9378);
++		read_poll_timeout(READ_ONCE, status,
++				  status != SDW_SLAVE_ATTACHED, 1000, 100000,
++				  false, wcd9378->tx_sdw_dev->status);
++	}
++	wcd9378->codec_probed = true;
++
+ 	/*
+ 	 * Mainline uses sdw_slave_wait_for_init() here; the v7.1.2 base
+ 	 * predates that helper, open-code it.
+-- 
+2.56.0
+

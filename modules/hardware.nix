@@ -37,6 +37,10 @@ in {
       enableAllFirmware = true;
       firmware = with pkgs; [
         firmware-fairphone-fp6
+        # the FP6's own WLAN board data (5 GHz, packages/fp6-wifi-board):
+        # replaces linux-firmware's ath11k/WCN6750/hw1.0/board-2.bin, so it
+        # has to win the firmware env's file collision
+        (lib.hiPrio fp6-wifi-board)
       ];
       # Qualcomm firmware must be uncompressed
       firmwareCompression = "none";

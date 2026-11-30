@@ -1,0 +1,64 @@
+From df88925c7de88700c68c4f34b4f5af48b38c7867 Mon Sep 17 00:00:00 2001
+From: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+Date: Wed, 29 Jul 2026 01:58:46 +0200
+Subject: [PATCH 12/13] ASoC: codecs: wcd9378: mirror the v2 board-name cleanup
+
+Comment/Kconfig-help-only sync with the mainline submission: FP6 and
+Fairphone 6 references removed from driver code and help text; board
+provenance stays in the commit message per convention.
+---
+ sound/soc/codecs/Kconfig       | 6 +++---
+ sound/soc/codecs/wcd9378-sdw.c | 4 ++--
+ sound/soc/codecs/wcd9378.c     | 4 ++--
+ 3 files changed, 7 insertions(+), 7 deletions(-)
+
+diff --git a/sound/soc/codecs/Kconfig b/sound/soc/codecs/Kconfig
+index 4034f2b5d..231068443 100644
+--- a/sound/soc/codecs/Kconfig
++++ b/sound/soc/codecs/Kconfig
+@@ -2445,9 +2445,9 @@ config SND_SOC_WCD9378_SDW
+ 	select REGMAP_SOUNDWIRE
+ 	help
+ 	  The WCD9378 is an audio codec IC connected to the host over
+-	  SoundWire, found on Qualcomm SM7635 boards such as the
+-	  Fairphone 6. It has three ADCs for analog microphones, mic
+-	  bias supplies, headphone/earpiece outputs and MBHC.
++	  SoundWire, found on Qualcomm SM7635 boards. It has three ADCs
++	  for analog microphones, mic bias supplies, headphone/earpiece
++	  outputs and MBHC.
+ 	  To compile this codec driver say Y or m.
+ 
+ config SND_SOC_WCD938X
+diff --git a/sound/soc/codecs/wcd9378-sdw.c b/sound/soc/codecs/wcd9378-sdw.c
+index 453e12775..d46bea6d7 100644
+--- a/sound/soc/codecs/wcd9378-sdw.c
++++ b/sound/soc/codecs/wcd9378-sdw.c
+@@ -32,8 +32,8 @@
+ 
+ /*
+  * Each ADC sits alone on its own TX device port (channel 1); by default
+- * they land on channels 1/2/3 of the same master port (SWRM_TX1 on the
+- * FP6). DMIC/MBHC masks per the downstream qcom,tx_swr_ch_map.
++ * they land on channels 1/2/3 of the same master port. DMIC/MBHC masks
++ * per the downstream qcom,tx_swr_ch_map.
+  */
+ static const struct wcd_sdw_ch_info wcd9378_sdw_tx_ch_info[] = {
+ 	WCD9378_SDW_CH(WCD9378_ADC1, WCD9378_ADC_1_PORT, BIT(0), BIT(0)),
+diff --git a/sound/soc/codecs/wcd9378.c b/sound/soc/codecs/wcd9378.c
+index f4bd76661..6ccba4bda 100644
+--- a/sound/soc/codecs/wcd9378.c
++++ b/sound/soc/codecs/wcd9378.c
+@@ -158,8 +158,8 @@ static const struct wcd9378_smp_fn wcd9378_smp_jack_adc2 = {
+ };
+ 
+ /*
+- * Measured acoustically on the FP6: the TX gain field steps 1.5 dB per
+- * code (+6 dB per 4 codes, +30 dB over the full 0..20 range), as does
++ * Measured acoustically: the TX gain field steps 1.5 dB per code
++ * (+6 dB per 4 codes, +30 dB over the full 0..20 range), as does
+  * mainline wcd938x; the wcd937x and wcd939x drivers claim 0.25 dB
+  * steps for the same field.
+  */
+-- 
+2.56.0
+
