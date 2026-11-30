@@ -23,6 +23,21 @@ in {
   systemd.user.services.wireplumber.environment.ALSA_CONFIG_UCM2 = "${ucm2}";
   systemd.user.services.pipewire.environment.ALSA_CONFIG_UCM2 = "${ucm2}";
 
+  # bluetooth headsets: A2DP (music) works - an SBC test tone reached an
+  # HD 350BT at the full SBC rate, user heard it (2026-11-30). headset mode
+  # (HSP/HFP, SCO) is silent: the WCN6750 has moved zero SCO packets over HCI
+  # since boot (hciconfig sco:0) - it sends call audio out its PCM wire to
+  # the audio DSP instead, which nothing here picks up yet. wireplumber's
+  # default flips a headset into that mode whenever anything records from
+  # its mic (the default source becomes the headset's), which turned the
+  # headset silent under every codec the user tried. keep it on A2DP until
+  # SCO works.
+  services.pipewire.wireplumber.extraConfig."51-fp6-bluetooth" = {
+    "wireplumber.settings" = {
+      "bluetooth.autoswitch-to-headset-profile" = false;
+    };
+  };
+
   # speaker-test / amixer / alsaucm for bring-up checks
   environment.systemPackages = [pkgs.alsa-utils];
 }
