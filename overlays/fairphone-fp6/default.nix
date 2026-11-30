@@ -19,6 +19,9 @@ final: prev: {
   modemmanager-fp6 = final.callPackage ../../packages/modemmanager-fp6 {};
   # Unexpected-style extra keyboard with Ctrl/Alt/Meta (modules/ukb.nix)
   fp6-ukb = final.callPackage ../../packages/fp6-ukb {};
+  # fingerprint: QTEE client lib + catcrafts' fingerprintd (modules/fingerprint.nix)
+  libqcomtee = final.callPackage ../../packages/libqcomtee {};
+  fingerprintd = final.callPackage ../../packages/fingerprintd {};
   kernel-fairphone-fp6 = final.callPackage ../../packages/kernel {};
   pd-mapper = final.callPackage ../../packages/qrtr/pd-mapper.nix {};
   qmic = final.callPackage ../../packages/qrtr/qmic.nix {};

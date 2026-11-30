@@ -53,8 +53,16 @@
 
       # symbols that do not exist in the pmOS 6.19 base config (new in 7.x) -
       # sed can't flip a missing line, so append; olddefconfig keeps explicit
-      # values and fills every other new symbol with its default
+      # values and fills every other new symbol with its default.
+      # QCOMTEE (fingerprint, modules/fingerprint.nix): /dev/tee0 for the
+      # focal64 trustlet. its Kconfig "selects" QCOM_TZMEM_MODE_SHMBRIDGE, but
+      # that is a choice member and the base config's explicit
+      # QCOM_TZMEM_MODE_GENERIC=y wins - checked with olddefconfig on the
+      # 7.1.2 source (2026-11-30): TZMEM stays GENERIC. that is exactly
+      # catcrafts' shipping milos config (fp6-img, 7.3.0: QCOMTEE=m + GENERIC),
+      # where the fingerprint works.
       cat >> config <<'EOF'
+CONFIG_QCOMTEE=m
 CONFIG_DRM_PANEL_NOVATEK_NT37705=y
 CONFIG_BACKLIGHT_CLASS_DEVICE=y
 CONFIG_VIDEO_OV13B10=m
