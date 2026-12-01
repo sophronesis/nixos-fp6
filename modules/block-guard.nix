@@ -64,8 +64,17 @@
       *) echo "usage: block-guard on|off|status"; exit 1 ;;
     esac
   '';
+  # flash a boot.img to the booted slot's boot partition from the running
+  # system (no fastboot): unlocks only boot_<slot> on its LUN, after setting
+  # every other partition there read-only on its own, and re-arms on exit.
+  # see the script header (2026-11-30).
+  flashBoot = pkgs.writeShellApplication {
+    name = "fp6-flash-boot";
+    runtimeInputs = with pkgs; [util-linux coreutils findutils gnugrep gnused];
+    text = builtins.readFile ../scripts/fp6-flash-boot.sh;
+  };
 in {
-  environment.systemPackages = [blockGuard];
+  environment.systemPackages = [blockGuard flashBoot];
 
   systemd.services.block-guard = {
     description = "Set unused UFS luns read-only (qbootctl brick guard)";
