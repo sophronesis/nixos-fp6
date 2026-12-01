@@ -1,0 +1,138 @@
+From af1b97d73da2e3ff3a49ccb470dcfe25f86a8088 Mon Sep 17 00:00:00 2001
+From: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+Date: Sun, 16 Aug 2026 19:50:03 +0200
+Subject: [PATCH 13/20] arm64: dts: qcom: milos: add the FP6 main camera
+ (IMX896, C-PHY)
+
+Wire the Sony IMX896 on cci0_i2c0: MCLK0 at 24 MHz + reset pinctrl,
+the four rails (avdd1 = pm8008 l5, avdd2 = the tlmm27-enabled discrete
+LDO which feeds the sensor despite its OIS-flavored name, dvdd = l1,
+dovdd = l6), and a C-PHY 3-trio link to CSIPHY0 at 1.2 GHz link
+frequency (values from the board schematics + the vendor PLL chain).
+
+Assisted-by: Claude:claude-fable-5
+---
+ .../boot/dts/qcom/milos-fairphone-fp6.dts     | 45 +++++++++++++++++++
+ arch/arm64/boot/dts/qcom/milos.dtsi           | 22 ++++++++-
+ 2 files changed, 66 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts b/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts
+index 232d67632..3c88ca11a 100644
+--- a/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts
++++ b/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts
+@@ -8,6 +8,7 @@
+ #define PMIV0104_SID 7
+ 
+ #include <dt-bindings/leds/common.h>
++#include <dt-bindings/media/video-interfaces.h>
+ #include <dt-bindings/pinctrl/qcom,pmic-gpio.h>
+ #include <dt-bindings/regulator/qcom,rpmh-regulator.h>
+ #include "milos.dtsi"
+@@ -682,6 +683,42 @@ &cci0 {
+ 
+ &cci0_i2c0 {
+ 	/* Main cam: Sony IMX896 @ 0x1a */
++	camera@1a {
++		compatible = "sony,imx896";
++		reg = <0x1a>;
++
++		clocks = <&camcc CAM_CC_MCLK0_CLK>;
++		assigned-clocks = <&camcc CAM_CC_MCLK0_CLK>;
++		assigned-clock-rates = <24000000>;
++
++		/*
++		 * IMX896 rails: avdd1 2.8V = vreg_l5p (pm8008), avdd2 1.8V =
++		 * the tlmm27-enabled discrete LDO (feeds the sensor despite
++		 * its OIS-flavored name), dvdd 1.1V = vreg_l1p, dovdd 1.8V =
++		 * vreg_l6p (shared with the EEPROMs).
++		 */
++		avdd1-supply = <&vreg_l5p>;
++		avdd2-supply = <&vreg_ois_avdd0_1p8>;
++		dvdd-supply = <&vreg_l1p>;
++		dovdd-supply = <&vreg_l6p>;
++
++		reset-gpios = <&tlmm 40 GPIO_ACTIVE_LOW>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&cam_mclk0_default &imx896_reset_default>;
++
++		/* Rear-facing main camera */
++		orientation = <1>;
++		rotation = <270>;
++
++		port {
++			imx896_ep: endpoint {
++				remote-endpoint = <&csiphy0_ep>;
++				bus-type = <MEDIA_BUS_TYPE_CSI2_CPHY>;
++				data-lanes = <0 1 2>;
++				link-frequencies = /bits/ 64 <1200000000>;
++			};
++		};
++	};
+ 
+ 	eeprom@50 {
+ 		compatible = "puya,p24c128f", "atmel,24c128";
+@@ -758,6 +795,14 @@ &camss {
+ 	status = "okay";
+ 
+ 	ports {
++		port@0 {
++			csiphy0_ep: endpoint {
++				remote-endpoint = <&imx896_ep>;
++				bus-type = <MEDIA_BUS_TYPE_CSI2_CPHY>;
++				data-lanes = <0 1 2>;
++			};
++		};
++
+ 		port@1 {
+ 			csiphy1_ep: endpoint {
+ 				remote-endpoint = <&ov13b10_ep>;
+diff --git a/arch/arm64/boot/dts/qcom/milos.dtsi b/arch/arm64/boot/dts/qcom/milos.dtsi
+index 3693140f0..6cdcfe01d 100644
+--- a/arch/arm64/boot/dts/qcom/milos.dtsi
++++ b/arch/arm64/boot/dts/qcom/milos.dtsi
+@@ -2557,7 +2557,6 @@ ports {
+ 
+ 				port@0 {
+ 					reg = <0>;
+-
+ 				};
+ 
+ 				port@1 {
+@@ -3025,6 +3024,20 @@ data-pins {
+ 				};
+ 			};
+ 
++			cam_mclk0_default: cam-mclk0-default-state {
++				pins = "gpio83";
++				function = "cam_mclk";
++				drive-strength = <4>;
++				bias-disable;
++			};
++
++			cam_mclk0_sleep: cam-mclk0-sleep-state {
++				pins = "gpio83";
++				function = "cam_mclk";
++				drive-strength = <2>;
++				bias-pull-down;
++			};
++
+ 			cam_mclk1_default: cam-mclk1-default-state {
+ 				pins = "gpio84";
+ 				function = "cam_mclk";
+@@ -3039,6 +3052,13 @@ cam_mclk1_sleep: cam-mclk1-sleep-state {
+ 				bias-pull-down;
+ 			};
+ 
++			imx896_reset_default: imx896-reset-default-state {
++				pins = "gpio40";
++				function = "gpio";
++				drive-strength = <2>;
++				bias-disable;
++			};
++
+ 			ov13b10_reset_default: ov13b10-reset-default-state {
+ 				pins = "gpio41";
+ 				function = "gpio";
+-- 
+2.56.0
+

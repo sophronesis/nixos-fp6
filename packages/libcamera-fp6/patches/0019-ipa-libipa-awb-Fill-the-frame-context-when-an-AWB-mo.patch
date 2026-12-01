@@ -1,0 +1,38 @@
+From 332275e2d992f961d45cac4a1b7716400e67890e Mon Sep 17 00:00:00 2001
+From: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+Date: Sun, 29 Nov 2026 14:45:34 +0100
+Subject: [PATCH] ipa: libipa: awb: Fill the frame context when an AWB mode is
+ refused
+
+queueRequest() returns when a request asks for an AWB mode the tuning
+data does not list, before it has filled the frame context. prepare()
+then copies nothing into it, and the frame is processed with gains of
+zero: from the software ISP it comes out black.
+
+Log the request and go on with the mode in force.
+
+Signed-off-by: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+---
+ src/ipa/libipa/awb.cpp | 8 +++-----
+ 1 file changed, 3 insertions(+), 5 deletions(-)
+
+diff --git a/src/ipa/libipa/awb.cpp b/src/ipa/libipa/awb.cpp
+index 3b95fece..fef5a83f 100644
+--- a/src/ipa/libipa/awb.cpp
++++ b/src/ipa/libipa/awb.cpp
+@@ -290,12 +290,10 @@ void AwbAlgorithmBase::queueRequest(awb::ActiveState &state,
+ 	auto mode = controls.get(controls::AwbMode);
+ 	if (mode) {
+ 		auto it = modes_.find(static_cast<controls::AwbModeEnum>(*mode));
+-		if (it == modes_.end()) {
++		if (it == modes_.end())
+ 			LOG(Awb, Error) << "Unsupported AWB mode " << *mode;
+-			return;
+-		}
+-
+-		currentMode_ = &it->second;
++		else
++			currentMode_ = &it->second;
+ 	}
+ 
+ 	frameContext.autoEnabled = state.autoEnabled;

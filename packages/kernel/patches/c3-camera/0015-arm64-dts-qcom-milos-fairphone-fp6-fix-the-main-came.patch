@@ -1,0 +1,39 @@
+From ac8f21a7c1f1152887f13993729a27c516c37b99 Mon Sep 17 00:00:00 2001
+From: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+Date: Sun, 16 Aug 2026 20:40:48 +0200
+Subject: [PATCH 15/20] arm64: dts: qcom: milos-fairphone-fp6: fix the main
+ camera rotation
+
+The vendor init tables run the IMX896 with H+V mirror (0x0101 = 0x03),
+a 180-degree readout flip, so the effective rotation is 90, not the
+ultrawide's 270. Verified on device: 270 renders upside down.
+
+Assisted-by: Claude:claude-fable-5
+---
+ arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts b/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts
+index 3c88ca11a..9171553de 100644
+--- a/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts
++++ b/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts
+@@ -706,9 +706,14 @@ camera@1a {
+ 		pinctrl-names = "default";
+ 		pinctrl-0 = <&cam_mclk0_default &imx896_reset_default>;
+ 
+-		/* Rear-facing main camera */
++		/*
++		 * Rear-facing main camera. The vendor init tables run the
++		 * sensor with H+V mirror (0x0101 = 0x03, a 180 degree readout
++		 * flip), so the mounting rotation is compensated by 180
++		 * relative to the ultrawide.
++		 */
+ 		orientation = <1>;
+-		rotation = <270>;
++		rotation = <90>;
+ 
+ 		port {
+ 			imx896_ep: endpoint {
+-- 
+2.56.0
+

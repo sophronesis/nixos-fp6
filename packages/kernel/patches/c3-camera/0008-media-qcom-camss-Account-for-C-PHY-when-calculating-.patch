@@ -1,8 +1,8 @@
-From 30b38ade21cd968502f5d6c16a9480b451e3600f Mon Sep 17 00:00:00 2001
+From 8c82c574414efa937974e34230c2ee0703a9349d Mon Sep 17 00:00:00 2001
 From: David Heidelberg <david@ixit.cz>
 Date: Wed, 29 Jul 2026 22:20:03 +0200
-Subject: [PATCH] media: qcom: camss: Account for C-PHY when calculating link
- frequency
+Subject: [PATCH 08/20] media: qcom: camss: Account for C-PHY when calculating
+ link frequency
 
 Ensure that the link frequency divider correctly accounts for C-PHY
 operation. The divider differs between D-PHY and C-PHY, as described
@@ -22,10 +22,10 @@ Signed-off-by: David Heidelberg <david@ixit.cz>
  4 files changed, 22 insertions(+), 7 deletions(-)
 
 diff --git a/drivers/media/platform/qcom/camss/camss-csid.c b/drivers/media/platform/qcom/camss/camss-csid.c
-index 58e3ccd61ec..0421d299557 100644
+index 5ba209aaf..1be55afb3 100644
 --- a/drivers/media/platform/qcom/camss/camss-csid.c
 +++ b/drivers/media/platform/qcom/camss/camss-csid.c
-@@ -540,14 +540,16 @@ static int csid_set_clock_rates(struct csid_device *csid)
+@@ -538,14 +538,16 @@ static int csid_set_clock_rates(struct csid_device *csid)
  {
  	struct device *dev = csid->camss->dev;
  	const struct csid_format_info *fmt;
@@ -45,7 +45,7 @@ index 58e3ccd61ec..0421d299557 100644
  		link_freq = 0;
  
 diff --git a/drivers/media/platform/qcom/camss/camss-csiphy.c b/drivers/media/platform/qcom/camss/camss-csiphy.c
-index 539ac4888b6..a136cd27880 100644
+index 78a1b568d..b0ec91a76 100644
 --- a/drivers/media/platform/qcom/camss/camss-csiphy.c
 +++ b/drivers/media/platform/qcom/camss/camss-csiphy.c
 @@ -144,8 +144,9 @@ static int csiphy_set_clock_rates(struct csiphy_device *csiphy)
@@ -72,7 +72,7 @@ index 539ac4888b6..a136cd27880 100644
  	if (link_freq < 0) {
  		dev_err(csiphy->camss->dev,
 diff --git a/drivers/media/platform/qcom/camss/camss.c b/drivers/media/platform/qcom/camss/camss.c
-index f82e9dceb25..9a83a85c3f5 100644
+index 3ee8fd34d..54650b344 100644
 --- a/drivers/media/platform/qcom/camss/camss.c
 +++ b/drivers/media/platform/qcom/camss/camss.c
 @@ -32,6 +32,14 @@
@@ -90,7 +90,7 @@ index f82e9dceb25..9a83a85c3f5 100644
  static const struct parent_dev_ops vfe_parent_dev_ops;
  
  static const struct camss_subdev_resources csiphy_res_8x16[] = {
-@@ -4734,19 +4742,22 @@ struct media_pad *camss_find_sensor_pad(struct media_entity *entity)
+@@ -4391,19 +4399,22 @@ struct media_pad *camss_find_sensor_pad(struct media_entity *entity)
   * @entity: Media entity in the current pipeline
   * @bpp: Number of bits per pixel for the current format
   * @lanes: Number of lanes in the link to the sensor
@@ -116,10 +116,10 @@ index f82e9dceb25..9a83a85c3f5 100644
  
  /*
 diff --git a/drivers/media/platform/qcom/camss/camss.h b/drivers/media/platform/qcom/camss/camss.h
-index a8abcc33c7c..d23f6e219f0 100644
+index 618188ef7..b18bfff0d 100644
 --- a/drivers/media/platform/qcom/camss/camss.h
 +++ b/drivers/media/platform/qcom/camss/camss.h
-@@ -170,7 +170,7 @@ int camss_enable_clocks(int nclocks, struct camss_clock *clock,
+@@ -164,7 +164,7 @@ int camss_enable_clocks(int nclocks, struct camss_clock *clock,
  void camss_disable_clocks(int nclocks, struct camss_clock *clock);
  struct media_pad *camss_find_sensor_pad(struct media_entity *entity);
  s64 camss_get_link_freq(struct media_entity *entity, unsigned int bpp,

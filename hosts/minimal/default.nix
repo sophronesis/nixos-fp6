@@ -25,6 +25,9 @@
     # fingerprint: fingerprintd, read-only on android's enrolled fingers
     # (needs CONFIG_QCOMTEE - inert until /dev/tee0 exists)
     ../../modules/fingerprint.nix
+    # cameras: libcamera-fp6 (sensor helpers, soft-ISP AF/AWB) into pipewire
+    # + Snapshot (batch C3 userspace)
+    ../../modules/camera.nix
   ];
 
   networking = {
@@ -149,6 +152,16 @@
   # (dwc3/ep1in console spam, needs 15s power-button hold). arm the SoC
   # watchdog during shutdown so a hung reboot self-resets in 2min instead.
   systemd.settings.Manager.RebootWatchdogSec = "2min";
+
+  # on-device builds: 8GB RAM + full-throttle compiles OOM-killed
+  # plasmashell mid-toplevel-build (2026-11-26), and again on 2026-11-30
+  # (kernel + libcamera + pipewire in parallel took Telegram and the KDE
+  # session down) - zram swap absorbs the spikes. first added in 6c4aba8
+  # (gen-14), lost when PR #1 merged; re-applied here.
+  zramSwap = {
+    enable = true;
+    memoryPercent = 50;
+  };
 
   # wifi self-heal (2026-11-25): the ath11k firmware stalls silently - zero
   # journal trace, all paths dead, only a reboot recovered it (twice today).

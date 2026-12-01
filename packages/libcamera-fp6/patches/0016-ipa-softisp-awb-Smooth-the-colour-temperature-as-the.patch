@@ -1,0 +1,58 @@
+From eba02068bbfc8557e2c035f9b7ea9be8c5ea7f24 Mon Sep 17 00:00:00 2001
+From: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+Date: Sat, 28 Nov 2026 21:10:53 +0100
+Subject: [PATCH] ipa: softisp: awb: Smooth the colour temperature as the gains
+
+libipa's AWB moves the gains a fifth of the way towards each estimate
+and stores the colour temperature of the estimate itself: its
+process() computes the smoothed temperature and drops it. The softISP
+interpolates its colour correction matrix and its lens shading table
+by the stored value, which follows every single estimate while the
+gains are damped.
+
+Smooth the stored value in the softISP's AWB, by libipa's factor. Not
+in libipa: its other users read the same value, and the Mali-C55
+colour correction re-interpolates only on a step of 20 % from one
+frame to the next, which a smoothed value only makes when the estimate
+is twice the stored value or more.
+
+Signed-off-by: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+---
+ src/ipa/softisp/algorithms/awb.cpp | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/src/ipa/softisp/algorithms/awb.cpp b/src/ipa/softisp/algorithms/awb.cpp
+index 8d0b9bbe..57ae611d 100644
+--- a/src/ipa/softisp/algorithms/awb.cpp
++++ b/src/ipa/softisp/algorithms/awb.cpp
+@@ -50,6 +50,9 @@ bool isPositive(double value)
+ 	return std::isfinite(value) && value > 0.0;
+ }
+ 
++/* How far libipa moves the gains towards each estimate. */
++constexpr double kAwbSpeed = 0.2;
++
+ } /* namespace */
+ 
+ namespace libcamera {
+@@ -395,9 +398,20 @@ void Awb::process(IPAContext &context, [[maybe_unused]] const uint32_t frame,
+ 		  ControlList &metadata)
+ {
+ 	SoftIspAwbStats awbStats = calculateRgbMeans(context, stats);
++	auto &automatic = context.activeState.awb.automatic;
++	const double previous = automatic.colourTemperature;
+ 
+ 	awbAlgo_.process(context.activeState.awb, frameContext.awb, awbStats,
+ 			 kDefaultLux, metadata);
++
++	/*
++	 * libipa smooths the gains and stores the colour temperature of the
++	 * single estimate, by which the colour correction matrix and the lens
++	 * shading table are interpolated. Smooth it as the gains.
++	 */
++	automatic.colourTemperature =
++		std::lround(automatic.colourTemperature * kAwbSpeed +
++			    previous * (1.0 - kAwbSpeed));
+ }
+ 
+ REGISTER_IPA_ALGORITHM(Awb, "Awb")
