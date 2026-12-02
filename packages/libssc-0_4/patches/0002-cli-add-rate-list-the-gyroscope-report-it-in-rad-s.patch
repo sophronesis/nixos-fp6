@@ -1,0 +1,121 @@
+From e956d948b6ce88fc090c1eab244b635908cff727 Mon Sep 17 00:00:00 2001
+From: sophronesis <13190573+sophronesis@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 23:27:44 +0100
+Subject: [PATCH 2/2] cli: add --rate, list the gyroscope, report it in rad/s
+
+--rate asks streaming sensors for a sample rate and prints the one the
+sensor settled on. The gyroscope was already handled by --sensor but
+missing from the help text. Its readings are angular velocity in rad/s,
+not m/s: at rest the FP6 gyro moves in steps of 0.001065, which is one
+LSB of a 2000 dps full scale (0.061 deg/s) in rad/s.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ data/ssc-sensor-gyroscope.proto |  2 +-
+ src/libssc-cli.c                | 27 +++++++++++++++++++++++++--
+ 2 files changed, 26 insertions(+), 3 deletions(-)
+
+diff --git a/data/ssc-sensor-gyroscope.proto b/data/ssc-sensor-gyroscope.proto
+index ef25ae7..6b2d9cb 100644
+--- a/data/ssc-sensor-gyroscope.proto
++++ b/data/ssc-sensor-gyroscope.proto
+@@ -19,7 +19,7 @@ syntax = "proto2";
+ 
+ /*
+  * Gyroscope Sensor specific response data.
+- * @velocity: velocity per axis in m/s: X-axis [0], Y-axis [1], Z-axis [2].
++ * @velocity: angular velocity per axis in rad/s: X-axis [0], Y-axis [1], Z-axis [2].
+  * @accuracy: how reliable the value is [0, 3]. Higher is more accurate, 0 is unreliable.
+  */
+ message SscGyroscopeResponse {
+diff --git a/src/libssc-cli.c b/src/libssc-cli.c
+index d1a4ff1..68b10f6 100644
+--- a/src/libssc-cli.c
++++ b/src/libssc-cli.c
+@@ -150,12 +150,28 @@ gyroscope_close_cb (SSCSensorGyroscope *self)
+ 
+ static void gyroscope_measurement (SSCSensorGyroscope *sensor, gfloat velocity_x, gfloat velocity_y, gfloat velocity_z, gpointer user_data)
+ {
+-	g_printf ("Gyroscope sensor measurement: X=%f Y=%f Z=%f m/s\n", velocity_x, velocity_y, velocity_z);
++	g_printf ("Gyroscope sensor measurement: X=%f Y=%f Z=%f rad/s\n", velocity_x, velocity_y, velocity_z);
+ 	fflush(stdout);
+ }
+ 
+ /*****************************************************************************/
+ 
++/* Ask a streaming sensor for a sample rate and report the one it settled on */
++static void
++set_sample_rate (SSCSensor *sensor, gdouble rate)
++{
++	gfloat actual = 0.0;
++
++	if (rate <= 0.0)
++		return;
++
++	g_object_set (sensor, SSC_SENSOR_SAMPLE_RATE, (gfloat) rate, NULL);
++	g_object_get (sensor, SSC_SENSOR_SAMPLE_RATE, &actual, NULL);
++	g_printf ("Sample rate: %f Hz (requested %f Hz)\n", actual, rate);
++}
++
++/*****************************************************************************/
++
+ int main(int argc, char *argv[])
+ {
+ 	g_autoptr(GOptionContext) opt_context = NULL;
+@@ -165,10 +181,12 @@ int main(int argc, char *argv[])
+ 	gboolean debug = FALSE;
+ 	gchar *sensor_str = "";
+ 	gint64 timeout = DEFAULT_ENABLE_SECONDS;
++	gdouble rate = 0.0;
+ 	const GOptionEntry options[] = {
+ 		{ "version", 0, 0, G_OPTION_ARG_NONE, &print_version, "Print version information and exit.", NULL },
+ 		{ "debug", 'v', 0, G_OPTION_ARG_NONE, &debug, "Enable debug logs.", NULL },
+-		{ "sensor", 0, 0, G_OPTION_ARG_STRING, &sensor_str, "Enable a sensor. Supported sensors: 'proximity', 'light', 'accelerometer', 'magnetometer', 'compass', 'pressure'", NULL },
++		{ "sensor", 0, 0, G_OPTION_ARG_STRING, &sensor_str, "Enable a sensor. Supported sensors: 'proximity', 'light', 'accelerometer', 'magnetometer', 'compass', 'gyroscope', 'pressure'", NULL },
++		{ "rate", 0, 0, G_OPTION_ARG_DOUBLE, &rate, "Sample rate in Hz for streaming sensors, rounded up to one the sensor supports [default: the sensor's first advertised rate]", NULL },
+ 		{ "timeout", 0, 0, G_OPTION_ARG_INT64, &timeout, "Number of seconds before this will timeout [default 10]", NULL },
+ 		{ NULL, 0, 0, G_OPTION_ARG_NONE, NULL, NULL, NULL }
+ 	};
+@@ -224,6 +242,7 @@ int main(int argc, char *argv[])
+ 			  	  "measurement",
+ 			  	  G_CALLBACK (pressure_measurement),
+ 			  	  NULL);
++		set_sample_rate (SSC_SENSOR (pressure), rate);
+ 		if (!ssc_sensor_pressure_open_sync (pressure, NULL, &err)) {
+ 			g_printf ("Unable to open pressure sensor: %s\n", err ? err->message : "UNKNOWN");
+ 			return OPEN_FAIL_EXIT_CODE;
+@@ -239,6 +258,7 @@ int main(int argc, char *argv[])
+ 			  	  "measurement",
+ 			  	  G_CALLBACK (accelerometer_measurement),
+ 			  	  NULL);
++		set_sample_rate (SSC_SENSOR (accelerometer), rate);
+ 		if (!ssc_sensor_accelerometer_open_sync (accelerometer, NULL, &err)) {
+ 			g_printf ("Unable to open accelerometer sensor: %s\n", err ? err->message : "UNKNOWN");
+ 			return OPEN_FAIL_EXIT_CODE;
+@@ -254,6 +274,7 @@ int main(int argc, char *argv[])
+ 			  	  "measurement",
+ 			  	  G_CALLBACK (magnetometer_measurement),
+ 			  	  NULL);
++		set_sample_rate (SSC_SENSOR (magnetometer), rate);
+ 		if (!ssc_sensor_magnetometer_open_sync (magnetometer, NULL, &err)) {
+ 			g_printf ("Unable to open magnetometer sensor: %s\n", err ? err->message : "UNKNOWN");
+ 			return OPEN_FAIL_EXIT_CODE;
+@@ -269,6 +290,7 @@ int main(int argc, char *argv[])
+ 			  	  "measurement",
+ 			  	  G_CALLBACK (compass_measurement),
+ 			  	  NULL);
++		set_sample_rate (SSC_SENSOR (compass), rate);
+ 		if (!ssc_sensor_compass_open_sync (compass, NULL, &err)) {
+ 			g_printf ("Unable to open compass sensor: %s\n", err ? err->message : "UNKNOWN");
+ 			return OPEN_FAIL_EXIT_CODE;
+@@ -284,6 +306,7 @@ int main(int argc, char *argv[])
+ 			  	  "measurement",
+ 			  	  G_CALLBACK (gyroscope_measurement),
+ 			  	  NULL);
++		set_sample_rate (SSC_SENSOR (gyroscope), rate);
+ 		if (!ssc_sensor_gyroscope_open_sync (gyroscope, NULL, &err)) {
+ 			g_printf ("Unable to open gyroscope sensor: %s\n", err ? err->message : "UNKNOWN");
+ 			return OPEN_FAIL_EXIT_CODE;
+-- 
+2.56.0
+
