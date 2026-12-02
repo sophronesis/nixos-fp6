@@ -1,0 +1,110 @@
+From 1a5f4e45d362110d67cf55e90f02fef48c6d087e Mon Sep 17 00:00:00 2001
+From: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+Date: Mon, 17 Aug 2026 01:58:59 +0200
+Subject: [PATCH] libcamera: software_isp: af: Harden the lens control handling
+
+Three defects in the focus control patch:
+
+- configure() dereferences the result of ControlInfoMap::find() for
+  V4L2_CID_FOCUS_ABSOLUTE whenever the lens control map is non-empty,
+  without checking that the control is actually there.
+
+- processStats() unconditionally sets V4L2_CID_FOCUS_ABSOLUTE on a
+  ControlList built from an empty ControlInfoMap.
+
+- the lens position is computed as a fraction of the travel but the
+  minimum is never added back.
+
+Also demote the "found a lens" message to Info and fix its spelling.
+
+Signed-off-by: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+---
+ src/ipa/softisp/algorithms/af.cpp |  8 +++++++-
+ src/ipa/softisp/ipa_context.h     |  1 +
+ src/ipa/softisp/softisp.cpp       | 24 +++++++++++++++---------
+ 3 files changed, 23 insertions(+), 10 deletions(-)
+
+diff --git a/src/ipa/softisp/algorithms/af.cpp b/src/ipa/softisp/algorithms/af.cpp
+index 8acc16d5..7cf7d152 100644
+--- a/src/ipa/softisp/algorithms/af.cpp
++++ b/src/ipa/softisp/algorithms/af.cpp
+@@ -8,6 +8,7 @@
+ #include "af.h"
+ 
+ #include <algorithm>
++#include <cmath>
+ #include <stdint.h>
+ 
+ #include <libcamera/base/log.h>
+@@ -80,7 +81,12 @@ void Af::queueRequest([[maybe_unused]] typename Module::Context &context,
+ 
+ void Af::updateFocus([[maybe_unused]] IPAContext &context, [[maybe_unused]] IPAFrameContext &frameContext, [[maybe_unused]] double exposureMSV)
+ {
+-	frameContext.lens.focus_pos = context.activeState.knobs.focus_pos.value_or(50.0) / 100.0 * (context.configuration.focus.focus_max - context.configuration.focus.focus_min);
++	const auto &focus = context.configuration.focus;
++	const double pos = std::clamp(context.activeState.knobs.focus_pos.value_or(50.0),
++				      0.0, 100.0);
++
++	frameContext.lens.focus_pos = focus.focus_min +
++				      std::lround(pos / 100.0 * (focus.focus_max - focus.focus_min));
+ }
+ 
+ void Af::restart(IPAContext &context)
+diff --git a/src/ipa/softisp/ipa_context.h b/src/ipa/softisp/ipa_context.h
+index 1f7d1ef7..a19a688f 100644
+--- a/src/ipa/softisp/ipa_context.h
++++ b/src/ipa/softisp/ipa_context.h
+@@ -36,6 +36,7 @@ struct IPASessionConfiguration {
+ 		std::optional<uint8_t> level;
+ 	} black;
+ 	struct {
++		bool available;
+ 		int32_t focus_min, focus_max;
+ 		double focus_max_pos;
+ 		uint64_t sharpness_max;
+diff --git a/src/ipa/softisp/softisp.cpp b/src/ipa/softisp/softisp.cpp
+index 8ce4203c..6ccbb6d5 100644
+--- a/src/ipa/softisp/softisp.cpp
++++ b/src/ipa/softisp/softisp.cpp
+@@ -218,15 +218,20 @@ int IPASoftIsp::configure(const IPAConfigInfo &configInfo, ControlInfoMap *ipaCo
+ 	context_.activeState = {};
+ 	context_.frameContexts.clear();
+ 
+-	if (lensInfoMap_.empty()) {
+-		LOG(IPASoftIsp, Warning) << "No camera leans found! Focus control disabled.";
++	const auto lensFocus = lensInfoMap_.find(V4L2_CID_FOCUS_ABSOLUTE);
++	if (lensFocus == lensInfoMap_.end()) {
++		LOG(IPASoftIsp, Info) << "No focus lens, focus control disabled";
++		context_.configuration.focus.available = false;
+ 		context_.configuration.focus.focus_min = 0;
+ 		context_.configuration.focus.focus_max = 0;
+ 	} else {
+-		const ControlInfo &lensInfo = lensInfoMap_.find(V4L2_CID_FOCUS_ABSOLUTE)->second;
+-		context_.configuration.focus.focus_min = lensInfo.min().get<int32_t>();
+-		context_.configuration.focus.focus_max = lensInfo.max().get<int32_t>();
+-		LOG(IPASoftIsp, Warning) << "Camera leans found! Focus: " << context_.configuration.focus.focus_min << "-" << context_.configuration.focus.focus_max;
++		context_.configuration.focus.available = true;
++		context_.configuration.focus.focus_min = lensFocus->second.min().get<int32_t>();
++		context_.configuration.focus.focus_max = lensFocus->second.max().get<int32_t>();
++		LOG(IPASoftIsp, Info)
++			<< "Focus lens range "
++			<< context_.configuration.focus.focus_min << "-"
++			<< context_.configuration.focus.focus_max;
+ 	}
+ 
+ 	for (const auto &algo : algorithms()) {
+@@ -288,10 +293,11 @@ void IPASoftIsp::processStats(const uint32_t frame,
+ 	agc::prepareControls(ctrls, context_.camHelper.get(),
+ 			     frameContext.agc.exposure, frameContext.agc.gain);
+ 
+-	ControlList lens_ctrls(lensInfoMap_);
+-	lens_ctrls.set(V4L2_CID_FOCUS_ABSOLUTE, frameContext.lens.focus_pos);
++	ControlList lensCtrls(lensInfoMap_);
++	if (context_.configuration.focus.available)
++		lensCtrls.set(V4L2_CID_FOCUS_ABSOLUTE, frameContext.lens.focus_pos);
+ 
+-	setSensorControls.emit(ctrls, lens_ctrls);
++	setSensorControls.emit(ctrls, lensCtrls);
+ }
+ 
+ std::string IPASoftIsp::logPrefix() const

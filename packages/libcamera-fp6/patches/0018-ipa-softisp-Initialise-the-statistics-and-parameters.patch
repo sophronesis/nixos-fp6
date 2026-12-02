@@ -1,0 +1,33 @@
+From 25302328f1a173a3701626e7075c29140c3db6b6 Mon Sep 17 00:00:00 2001
+From: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+Date: Sat, 28 Nov 2026 21:11:04 +0100
+Subject: [PATCH] ipa: softisp: Initialise the statistics and parameters
+ pointers
+
+IPASoftIsp::init() sets params_ and stats_ after it has read the
+tuning file and created the algorithms, and returns before that when
+either fails. The destructor then unmaps whatever non-null address the
+two uninitialised pointers hold.
+
+Initialise both to nullptr.
+
+Signed-off-by: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+---
+ src/ipa/softisp/softisp.cpp | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/src/ipa/softisp/softisp.cpp b/src/ipa/softisp/softisp.cpp
+index cf9bf2f1..cbcd9e7e 100644
+--- a/src/ipa/softisp/softisp.cpp
++++ b/src/ipa/softisp/softisp.cpp
+@@ -78,8 +78,8 @@ protected:
+ private:
+ 	void updateExposure(double exposureMSV);
+ 
+-	DebayerParams *params_;
+-	SwIspStats *stats_;
++	DebayerParams *params_ = nullptr;
++	SwIspStats *stats_ = nullptr;
+ 	ControlInfoMap lensInfoMap_;
+ 
+ 	/* Local parameter storage */

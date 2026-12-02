@@ -1,8 +1,8 @@
-From a33d79f724da3429e504d9bc239a084f88f5628a Mon Sep 17 00:00:00 2001
+From 50187a61c1ce0094527e85c554e49a74a62db305 Mon Sep 17 00:00:00 2001
 From: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
 Date: Sun, 16 Aug 2026 20:31:35 +0200
-Subject: [PATCH] media: qcom: camss: csiphy-3ph: milos 3ph table: use the 2.5
- Gsps data-rate bucket
+Subject: [PATCH 14/20] media: qcom: camss: csiphy-3ph: milos 3ph table: use
+ the 2.5 Gsps data-rate bucket
 
 The data-rate-derived tail of lane_regs_milos_3ph[] was transcribed from
 downstream datarate_221_500Msps[] -- the wrong bucket: the IMX896 main
@@ -24,10 +24,10 @@ Assisted-by: Claude:claude-fable-5
  1 file changed, 14 insertions(+), 12 deletions(-)
 
 diff --git a/drivers/media/platform/qcom/camss/camss-csiphy-3ph-1-0.c b/drivers/media/platform/qcom/camss/camss-csiphy-3ph-1-0.c
-index d5515139085..472a9b01ae7 100644
+index c25408d39..ea9bd7c4b 100644
 --- a/drivers/media/platform/qcom/camss/camss-csiphy-3ph-1-0.c
 +++ b/drivers/media/platform/qcom/camss/camss-csiphy-3ph-1-0.c
-@@ -1157,8 +1157,10 @@ csiphy_lane_regs lane_regs_milos[] = {
+@@ -1037,8 +1037,10 @@ csiphy_lane_regs lane_regs_milos[] = {
   * only in 3-phase mode (cam_csiphy_core.c: csiphy_3phase check before
   * cam_csiphy_cphy_data_rate_config), so the AFE/CDR block is carried here.
   * The mainline framework has no per-data-rate selection, so one rate is
@@ -40,7 +40,7 @@ index d5515139085..472a9b01ae7 100644
   */
  static const struct
  csiphy_lane_regs lane_regs_milos_3ph[] = {
-@@ -1239,10 +1241,10 @@ csiphy_lane_regs lane_regs_milos_3ph[] = {
+@@ -1119,10 +1121,10 @@ csiphy_lane_regs lane_regs_milos_3ph[] = {
  	{0x0A60, 0xA8, 0x00, CSIPHY_DEFAULT_PARAMS},
  	{0x0A84, 0x00, 0x00, CSIPHY_DEFAULT_PARAMS},
  	{0x0A90, 0x02, 0x00, CSIPHY_DEFAULT_PARAMS},
@@ -53,7 +53,7 @@ index d5515139085..472a9b01ae7 100644
  	{0x0288, 0x20, 0x00, CSIPHY_DEFAULT_PARAMS},
  	{0x026C, 0x05, 0x00, CSIPHY_DEFAULT_PARAMS},
  	{0x028C, 0x37, 0x00, CSIPHY_DEFAULT_PARAMS},
-@@ -1250,7 +1252,7 @@ csiphy_lane_regs lane_regs_milos_3ph[] = {
+@@ -1130,7 +1132,7 @@ csiphy_lane_regs lane_regs_milos_3ph[] = {
  	{0x0274, 0x03, 0x00, CSIPHY_DEFAULT_PARAMS},
  	{0x0668, 0xF1, 0x00, CSIPHY_DEFAULT_PARAMS},
  	{0x0694, 0x01, 0x00, CSIPHY_DEFAULT_PARAMS},
@@ -62,7 +62,7 @@ index d5515139085..472a9b01ae7 100644
  	{0x0688, 0x20, 0x00, CSIPHY_DEFAULT_PARAMS},
  	{0x066C, 0x05, 0x00, CSIPHY_DEFAULT_PARAMS},
  	{0x068C, 0x37, 0x00, CSIPHY_DEFAULT_PARAMS},
-@@ -1258,24 +1260,24 @@ csiphy_lane_regs lane_regs_milos_3ph[] = {
+@@ -1138,24 +1140,24 @@ csiphy_lane_regs lane_regs_milos_3ph[] = {
  	{0x0674, 0x03, 0x00, CSIPHY_DEFAULT_PARAMS},
  	{0x0A68, 0xF1, 0x00, CSIPHY_DEFAULT_PARAMS},
  	{0x0A94, 0x01, 0x00, CSIPHY_DEFAULT_PARAMS},

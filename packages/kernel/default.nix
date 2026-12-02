@@ -67,7 +67,15 @@
       # codec + capture dai-link. checked with olddefconfig on the phone's
       # /proc/config.gz (2026-11-30): all five stick, WCD_COMMON,
       # LPASS_MACRO_COMMON and REGMAP_SOUNDWIRE come in by select.
+      # camera + media (batch C3, packages/kernel/patches/c3-camera): main
+      # camera sensor (IMX896) + its OIS/AF controller (DW9784), the front
+      # camera as a MIPI CCS device, and the Iris video decoder (the dts
+      # already enabled &iris; only the driver was off).
       cat >> config <<'EOF'
+CONFIG_VIDEO_IMX896=m
+CONFIG_VIDEO_DW9784=m
+CONFIG_VIDEO_CCS=m
+CONFIG_VIDEO_QCOM_IRIS=m
 CONFIG_SOUNDWIRE_QCOM=m
 CONFIG_SND_SOC_LPASS_VA_MACRO=m
 CONFIG_SND_SOC_LPASS_RX_MACRO=m
@@ -109,8 +117,7 @@ in
     # patches apply at fuzz 0 - they were regenerated from a resolved
     # git series (0003's version-switch case re-anchored to the 7.1.2
     # switch - our file lacks the sm6350 case the original assumed).
-    # deferred: 11 C-PHY patches in patches/c1-c2-deferred/ - main-camera
-    # territory, follow-up batch.
+    # the C-PHY patches deferred here then landed with batch C3 (c3-camera).
     kernelPatches = map (p: { patch = p; }) [
       ./patches/c1-c2/0001-camss-milos-resources-compatibles.patch
       ./patches/c1-c2/0002-camss-tfe665-vfe.patch
@@ -151,7 +158,18 @@ in
     # every access landed in page 0 (0016), and the bus never reported its
     # mclk (0017). 0014/0015 = the sruntime/port-exhaustion fixes they sit on.
     # all four apply clean after 0013, qcom.o cross-compiles clean (W=1).
-    ++ map (p: { patch = p; }) (lib.filesystem.listFilesRecursive ./patches/a2-mic);
+    ++ map (p: { patch = p; }) (lib.filesystem.listFilesRecursive ./patches/a2-mic)
+    # batch C3 - main + front camera (2026-11-30), on top of a2: catcrafts'
+    # camera-main branch (the 9-commit C-PHY camss series, milos C-PHY init,
+    # csid PHY type from the endpoint, the 2.5 Gsps bucket, the csiphy timer
+    # clock fix, IMX896 sensor + DW9784 OIS/AF drivers, main camera dts incl.
+    # rotation + AF) and camera-front (S5KKD1SP as a CCS device + the camss
+    # s_stream-walk fix). supersedes the old c1-c2-deferred set. three hand
+    # ports to 7.1.2: 0004 csid lane_assign context, 0005 csiphy_init (7.1.2
+    # has no sm6350 csiphy table, so that case is dropped) and the 0012
+    # IMX896 Kconfig/Makefile anchors. all 20 apply in order; camss, imx896,
+    # dw9784, ccs, iris and the fp6 dtb cross-compile clean (gcc 16.2, W=1).
+    ++ map (p: { patch = p; }) (lib.filesystem.listFilesRecursive ./patches/c3-camera);
     modDirVersion = modDirVersion;
     src = kernelSrc;
     # Build with clang/LLVM as pmOS does - via ccache: the cache dir is

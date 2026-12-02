@@ -30,7 +30,7 @@
     # Build Android boot.img from NixOS config
     mkBootImage = nixosConfig: pkgs:
       pkgs.runCommand "boot.img" {
-        nativeBuildInputs = with pkgs; [android-tools];
+        nativeBuildInputs = with pkgs; [android-tools dtc];
       } ''
         kernelPath="${nixosConfig.config.system.build.kernel}"
         initrdPath="${nixosConfig.config.system.build.initialRamdisk}/initrd"
@@ -39,8 +39,25 @@
         kernelParams="${builtins.toString nixosConfig.config.boot.kernelParams}"
         cmdline="$kernelParams init=$initPath"
 
+        # front camera out of the booted dtb (2026-12-01). kernel patch
+        # c3-camera/0020 wires the S5KKD1SP as a MIPI CCS device, but the
+        # sensor is only partly CCS-compliant: the ccs driver probes it only
+        # with a static-data override (ccs/ccs-module-0300-4841-a002.fw) that
+        # catcrafts never published. without it the probe fails ("invalid
+        # frame format model type 4"), and camss links no sensor at all until
+        # every endpoint's subdev has bound - so the main and ultra-wide
+        # cameras vanish with it. dropping camss port@3 and the camera@3d
+        # node here keeps the kernel build (and its ccache) untouched; delete
+        # these two paths once the override firmware exists.
+        cp "$kernelPath/dtbs/qcom/milos-fairphone-fp6.dtb" fp6.dtb
+        chmod u+w fp6.dtb
+        fdtput -r fp6.dtb \
+          /soc@0/camss@ac13000/ports/port@3 \
+          /soc@0/cci@ac16000/i2c-bus@1/camera@3d
+        fdtput -d fp6.dtb /__symbols__ csiphy3_ep s5kkd1sp_ep
+
         # Concatenate kernel with DTB (bootloader expects single file)
-        cat "$kernelPath/Image.gz" "$kernelPath/dtbs/qcom/milos-fairphone-fp6.dtb" > Image-with-dtb.gz
+        cat "$kernelPath/Image.gz" fp6.dtb > Image-with-dtb.gz
 
         # Build Android boot image
         # header_version 2 works on FP6 with correct os_version
@@ -61,7 +78,7 @@
           --pagesize 4096 \
           --os_version 16.115.0 \
           --os_patch_level 2026-10 \
-          --dtb "$kernelPath/dtbs/qcom/milos-fairphone-fp6.dtb" \
+          --dtb fp6.dtb \
           -o "$out"
 
         echo "Boot image created: $(stat -c%s "$out") bytes"

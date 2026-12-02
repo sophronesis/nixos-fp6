@@ -1,8 +1,8 @@
-From 57353915eaedcdd570f515a45aca0c5689bfd9dd Mon Sep 17 00:00:00 2001
+From 93afde378cea8f4d69089b25ba89ea6730871a9a Mon Sep 17 00:00:00 2001
 From: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
 Date: Sun, 16 Aug 2026 19:33:09 +0200
-Subject: [PATCH] media: qcom: camss: csiphy-3ph: add CSIPHY v2.2.1 (milos)
- C-PHY init
+Subject: [PATCH 10/20] media: qcom: camss: csiphy-3ph: add CSIPHY v2.2.1
+ (milos) C-PHY init
 
 Add the three-phase lane register sequence for the CSIPHY v2.2.1 revision
 on milos, transcribed from the downstream cam_csiphy_2_2_1_hwreg.h
@@ -23,10 +23,10 @@ Assisted-by: Claude:claude-fable-5
  1 file changed, 132 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/media/platform/qcom/camss/camss-csiphy-3ph-1-0.c b/drivers/media/platform/qcom/camss/camss-csiphy-3ph-1-0.c
-index b8c3a65cc8f..d5515139085 100644
+index 3e1592679..c25408d39 100644
 --- a/drivers/media/platform/qcom/camss/camss-csiphy-3ph-1-0.c
 +++ b/drivers/media/platform/qcom/camss/camss-csiphy-3ph-1-0.c
-@@ -1148,6 +1148,136 @@ csiphy_lane_regs lane_regs_milos[] = {
+@@ -1028,6 +1028,136 @@ csiphy_lane_regs lane_regs_milos[] = {
  	{0x0A14, 0x20, 0x00, CSIPHY_DEFAULT_PARAMS},
  };
  
@@ -163,7 +163,7 @@ index b8c3a65cc8f..d5515139085 100644
  static void csiphy_hw_version_read(struct csiphy_device *csiphy,
  				   struct device *dev)
  {
-@@ -1432,8 +1562,8 @@ static void csiphy_lanes_enable(struct csiphy_device *csiphy,
+@@ -1302,8 +1432,8 @@ static void csiphy_lanes_enable(struct csiphy_device *csiphy,
  			regs->lane_regs = &lane_regs_milos[0];
  			regs->lane_array_size = ARRAY_SIZE(lane_regs_milos);
  		} else if (c->phy_cfg == V4L2_MBUS_CSI2_CPHY) {

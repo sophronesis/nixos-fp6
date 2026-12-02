@@ -1,8 +1,8 @@
-From ba3aa43f07c537f5f9a265ab03da51862cf1d3aa Mon Sep 17 00:00:00 2001
+From 067637a54f4de8e83fc56decd208bd4709941904 Mon Sep 17 00:00:00 2001
 From: David Heidelberg <david@ixit.cz>
 Date: Wed, 29 Jul 2026 22:20:00 +0200
-Subject: [PATCH] media: qcom: camss: Initialize lanes after lane configuration
- is available
+Subject: [PATCH 05/20] media: qcom: camss: Initialize lanes after lane
+ configuration is available
 
 The lanes must not be initialized before the driver has access to
 the lane configuration, as it depends on whether D-PHY or C-PHY mode
@@ -16,14 +16,14 @@ Acked-by: Cory Keitz <ckeitz@amazon.com>
 Reviewed-by: Frank Li <Frank.Li@nxp.com>
 Signed-off-by: David Heidelberg <david@ixit.cz>
 ---
- .../qcom/camss/camss-csiphy-3ph-1-0.c         | 144 +++++++++++++-----
- 1 file changed, 102 insertions(+), 42 deletions(-)
+ .../qcom/camss/camss-csiphy-3ph-1-0.c         | 131 +++++++++++++-----
+ 1 file changed, 93 insertions(+), 38 deletions(-)
 
 diff --git a/drivers/media/platform/qcom/camss/camss-csiphy-3ph-1-0.c b/drivers/media/platform/qcom/camss/camss-csiphy-3ph-1-0.c
-index c0dbee9936e..e42e07e57e5 100644
+index 713608913..b279b4895 100644
 --- a/drivers/media/platform/qcom/camss/camss-csiphy-3ph-1-0.c
 +++ b/drivers/media/platform/qcom/camss/camss-csiphy-3ph-1-0.c
-@@ -1325,6 +1325,107 @@ static void csiphy_lanes_enable(struct csiphy_device *csiphy,
+@@ -1204,6 +1204,98 @@ static void csiphy_lanes_enable(struct csiphy_device *csiphy,
  	u8 val;
  	int i;
  
@@ -42,15 +42,6 @@ index c0dbee9936e..e42e07e57e5 100644
 +		if (c->phy_cfg == V4L2_MBUS_CSI2_DPHY) {
 +			regs->lane_regs = &lane_regs_qcm2290[0];
 +			regs->lane_array_size = ARRAY_SIZE(lane_regs_qcm2290);
-+		} else if (c->phy_cfg == V4L2_MBUS_CSI2_CPHY) {
-+			regs->lane_regs = NULL;
-+			regs->lane_array_size = 0;
-+		}
-+		break;
-+	case CAMSS_6350:
-+		if (c->phy_cfg == V4L2_MBUS_CSI2_DPHY) {
-+			regs->lane_regs = &lane_regs_sm6350[0];
-+			regs->lane_array_size = ARRAY_SIZE(lane_regs_sm6350);
 +		} else if (c->phy_cfg == V4L2_MBUS_CSI2_CPHY) {
 +			regs->lane_regs = NULL;
 +			regs->lane_array_size = 0;
@@ -131,7 +122,7 @@ index c0dbee9936e..e42e07e57e5 100644
  	settle_cnt = csiphy_settle_cnt_calc(link_freq, csiphy->timer_clk_rate);
  
  	val = csiphy_get_lane_mask(c);
-@@ -1377,58 +1478,17 @@ static int csiphy_init(struct csiphy_device *csiphy)
+@@ -1256,54 +1348,17 @@ static int csiphy_init(struct csiphy_device *csiphy)
  		return -ENOMEM;
  
  	csiphy->regs = regs;
@@ -152,10 +143,6 @@ index c0dbee9936e..e42e07e57e5 100644
 -		regs->lane_regs = &lane_regs_milos[0];
 -		regs->lane_array_size = ARRAY_SIZE(lane_regs_milos);
 -		regs->offset = 0x1000;
--		break;
--	case CAMSS_6350:
--		regs->lane_regs = &lane_regs_sm6350[0];
--		regs->lane_array_size = ARRAY_SIZE(lane_regs_sm6350);
 -		break;
 -	case CAMSS_7280:
 -	case CAMSS_8250:

@@ -1,0 +1,18 @@
+From: fp6 <noreply@localhost>
+Subject: [PATCH] spa: libcamera: device: include libcamera/version.h
+
+the 0.8 compatibility switch (54f2f51f) tests LIBCAMERA_VERSION_MAJOR/MINOR,
+but on 1.6.2 nothing in libcamera-device.cpp pulls in libcamera/version.h, so
+the macros are undefined, the #if takes the pre-0.8 branch and the build
+fails on the renamed CameraLocation* properties.
+---
+--- a/spa/plugins/libcamera/libcamera-device.cpp
++++ b/spa/plugins/libcamera/libcamera-device.cpp
+@@ -27,6 +27,7 @@
+ 
+ #include <libcamera/camera.h>
+ #include <libcamera/property_ids.h>
++#include <libcamera/version.h>
+ #include <libcamera/base/span.h>
+ 
+ using namespace libcamera;

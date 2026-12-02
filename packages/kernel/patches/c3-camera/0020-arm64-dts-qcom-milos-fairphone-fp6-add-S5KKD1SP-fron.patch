@@ -1,0 +1,132 @@
+From 3443e0b7caaea5c22a882805fad3024e4e6490e0 Mon Sep 17 00:00:00 2001
+From: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+Date: Sun, 23 Aug 2026 19:27:00 +0200
+Subject: [PATCH 20/20] arm64: dts: qcom: milos-fairphone-fp6: add S5KKD1SP
+ front camera as a CCS device
+
+The front sensor answers the MIPI CCS register map (module ID
+0x0300-0x4841): probe it with the generic ccs driver instead of a
+from-scratch driver. Wire the camera@3d node on cci1_i2c1 (pm8008
+vana=l3p 2.8V, vcore=l2p 1.05V, vio=l6p 1.8V, MCLK3 24 MHz on tlmm86,
+reset tlmm43 active-low) to camss csiphy3, 4-lane D-PHY.
+
+The sensor is only partially CCS-compliant - its frame-format
+descriptors and several limit registers read back garbage - so probing
+additionally needs a CCS static data override file
+(ccs/ccs-module-0300-4841-a002.fw, generator and as-deployed binary in
+journal/camera/captures/2026-08-23-*). With it the sensor probes, all
+link frequencies pass PLL, and the full camss graph registers with all
+three cameras. Streaming untested; libcamera does not expose the
+camera yet (camera_sensor_legacy: no image format).
+
+Evidence: journal/camera/captures/2026-08-23-s5kkd1sp-ccs-first-probe.txt
+
+Assisted-by: Claude:claude-fable-5
+---
+ .../boot/dts/qcom/milos-fairphone-fp6.dts     | 50 ++++++++++++++++++-
+ arch/arm64/boot/dts/qcom/milos.dtsi           | 21 ++++++++
+ 2 files changed, 70 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts b/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts
+index c0b10d4e0..3ed59470e 100644
+--- a/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts
++++ b/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts
+@@ -832,6 +832,13 @@ csiphy1_ep: endpoint {
+ 				data-lanes = <0 1 2 3>;
+ 			};
+ 		};
++
++		port@3 {
++			csiphy3_ep: endpoint {
++				remote-endpoint = <&s5kkd1sp_ep>;
++				data-lanes = <0 1 2 3>;
++			};
++		};
+ 	};
+ };
+ 
+@@ -845,7 +852,48 @@ &cci1 {
+ 
+ &cci1_i2c1 {
+ 	/* Awinic AW86016 VCM @ 0x0c */
+-	/* Front cam: Samsung S5KKD1 @ 0x3d */
++
++	/*
++	 * Front cam: Samsung S5KKD1SP @ 0x3d, probed as a MIPI CCS
++	 * device (the sensor answers a CCS model_id read: 0x4841 at
++	 * 0x0000). The camss link is mandatory even for a bare probe:
++	 * fwnode_graph_get_endpoint_by_id() skips endpoints without a
++	 * remote, so an unlinked node fails ccs probe with a silent
++	 * -ENODEV.
++	 *
++	 * Rails (pm8008): vana 2.8 V = vreg_l3p, vcore/dvdd 1.05 V =
++	 * vreg_l2p, vio 1.8 V = vreg_l6p (shared with the EEPROMs).
++	 */
++	camera@3d {
++		compatible = "mipi-ccs-1.1", "mipi-ccs";
++		reg = <0x3d>;
++
++		clocks = <&camcc CAM_CC_MCLK3_CLK>;
++		assigned-clocks = <&camcc CAM_CC_MCLK3_CLK>;
++		assigned-clock-rates = <24000000>;
++
++		vana-supply = <&vreg_l3p>;
++		vcore-supply = <&vreg_l2p>;
++		vio-supply = <&vreg_l6p>;
++
++		reset-gpios = <&tlmm 43 GPIO_ACTIVE_LOW>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&cam_mclk3_default &s5kkd1sp_reset_default>;
++
++		/* Front-facing camera */
++		orientation = <0>;
++
++		port {
++			s5kkd1sp_ep: endpoint {
++				remote-endpoint = <&csiphy3_ep>;
++				bus-type = <MEDIA_BUS_TYPE_CSI2_DPHY>;
++				data-lanes = <1 2 3 4>;
++				link-frequencies = /bits/ 64
++					<1000000000 800000000 600000000
++					 480000000 400000000 300000000>;
++			};
++		};
++	};
+ 
+ 	eeprom@51 {
+ 		compatible = "puya,p24c128f", "atmel,24c128";
+diff --git a/arch/arm64/boot/dts/qcom/milos.dtsi b/arch/arm64/boot/dts/qcom/milos.dtsi
+index 6cdcfe01d..b7fe0d20c 100644
+--- a/arch/arm64/boot/dts/qcom/milos.dtsi
++++ b/arch/arm64/boot/dts/qcom/milos.dtsi
+@@ -3066,6 +3066,27 @@ ov13b10_reset_default: ov13b10-reset-default-state {
+ 				bias-disable;
+ 			};
+ 
++			cam_mclk3_default: cam-mclk3-default-state {
++				pins = "gpio86";
++				function = "cam_mclk";
++				drive-strength = <4>;
++				bias-disable;
++			};
++
++			cam_mclk3_sleep: cam-mclk3-sleep-state {
++				pins = "gpio86";
++				function = "cam_mclk";
++				drive-strength = <2>;
++				bias-pull-down;
++			};
++
++			s5kkd1sp_reset_default: s5kkd1sp-reset-default-state {
++				pins = "gpio43";
++				function = "gpio";
++				drive-strength = <2>;
++				bias-disable;
++			};
++
+ 			cci0_0_default: cci0-0-default-state {
+ 				sda-pins {
+ 					pins = "gpio88";
+-- 
+2.56.0
+

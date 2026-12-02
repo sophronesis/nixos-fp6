@@ -1,0 +1,35 @@
+From d7461789a0ecd89808e2b53eb0bbc71efe506947 Mon Sep 17 00:00:00 2001
+From: =?UTF-8?q?Barnab=C3=A1s=20P=C5=91cze?= <pobrn@protonmail.com>
+Date: Wed, 2 Sep 2026 14:00:25 +0200
+Subject: [PATCH] spa: libcamera: device: add missing include
+
+Libcamera upstream commit b7694f7d39b7 removed the `libcamera::Span`
+type, and replaced it with a deprecated type alias. So including
+`libcamera/controls.h` is no longer enough, and it needs to be included
+explicitly.
+
+Unfortunately 8ee3fbd6ec3c ("spa: libcamera: device: expose libcamera camera properties")
+failed to add the explicit include, and it was not noticed so far.
+So do it now.
+
+`std::span` is not used yet to remain compatible with earlier libcamera releases.
+---
+ spa/plugins/libcamera/libcamera-device.cpp | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/spa/plugins/libcamera/libcamera-device.cpp b/spa/plugins/libcamera/libcamera-device.cpp
+index 0e1cb0dd1..44d53c533 100644
+--- a/spa/plugins/libcamera/libcamera-device.cpp
++++ b/spa/plugins/libcamera/libcamera-device.cpp
+@@ -31,6 +31,8 @@
+ 
+ #include "libcamera.hpp"
+ 
++#include <libcamera/base/span.h>
++
+ #include <libcamera/camera.h>
+ #include <libcamera/property_ids.h>
+ 
+-- 
+GitLab
+

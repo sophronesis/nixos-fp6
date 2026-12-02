@@ -13,6 +13,7 @@ final: prev: {
   pil-squasher = final.callPackage ../../packages/pil-squasher {};
   firmware-fairphone-fp6 = final.callPackage ../../packages/firmware {};
   fp6-wifi-board = final.callPackage ../../packages/fp6-wifi-board {};
+  libcamera-fp6 = final.callPackage ../../packages/libcamera-fp6 {};
   # speaker topology + amp profile + UCM (batch A1, see modules/audio.nix)
   fp6-audio = final.callPackage ../../packages/fp6-audio {};
   # GPS: libqmi git + ModemManager with catcrafts' gnss8 patches (modules/gnss.nix)

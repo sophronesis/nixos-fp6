@@ -1,8 +1,8 @@
-From adaa00d730e0f8665647ec8f4da57114f9aa7bbf Mon Sep 17 00:00:00 2001
+From 0b974fe92e0a52f17ad6c30483508a30453d4895 Mon Sep 17 00:00:00 2001
 From: David Heidelberg <david@ixit.cz>
 Date: Wed, 29 Jul 2026 22:20:01 +0200
-Subject: [PATCH] media: qcom: camss: csiphy-3ph: Add Gen2 v1.1 MIPI CSI-2
- C-PHY init
+Subject: [PATCH 06/20] media: qcom: camss: csiphy-3ph: Add Gen2 v1.1 MIPI
+ CSI-2 C-PHY init
 
 Add a PHY configuration sequence for the sdm845 which uses a Qualcomm
 Gen 2 version 1.1 CSI-2 PHY.
@@ -17,7 +17,7 @@ Signed-off-by: David Heidelberg <david@ixit.cz>
  1 file changed, 76 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/media/platform/qcom/camss/camss-csiphy-3ph-1-0.c b/drivers/media/platform/qcom/camss/camss-csiphy-3ph-1-0.c
-index e42e07e57e5..bbeca4e474e 100644
+index b279b4895..01bf6767b 100644
 --- a/drivers/media/platform/qcom/camss/camss-csiphy-3ph-1-0.c
 +++ b/drivers/media/platform/qcom/camss/camss-csiphy-3ph-1-0.c
 @@ -50,6 +50,13 @@
@@ -115,7 +115,7 @@ index e42e07e57e5..bbeca4e474e 100644
  /* GEN2 1.1 2PH */
  static const struct
  csiphy_lane_regs lane_regs_sc8280xp[] = {
-@@ -1331,8 +1405,8 @@ static void csiphy_lanes_enable(struct csiphy_device *csiphy,
+@@ -1210,8 +1284,8 @@ static void csiphy_lanes_enable(struct csiphy_device *csiphy,
  			regs->lane_regs = &lane_regs_sdm845[0];
  			regs->lane_array_size = ARRAY_SIZE(lane_regs_sdm845);
  		} else if (c->phy_cfg == V4L2_MBUS_CSI2_CPHY) {

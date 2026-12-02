@@ -1,7 +1,7 @@
-From 2d202d0cd1f912265693a9591a577654a8095758 Mon Sep 17 00:00:00 2001
+From 67c69942e95c26bd172710949721625378e09089 Mon Sep 17 00:00:00 2001
 From: David Heidelberg <david@ixit.cz>
 Date: Wed, 29 Jul 2026 22:19:57 +0200
-Subject: [PATCH] media: qcom: camss: csiphy: Introduce PHY configuration
+Subject: [PATCH 02/20] media: qcom: camss: csiphy: Introduce PHY configuration
 
 Read PHY configuration from the device-tree bus-type and save it into
 the csiphy structure for later use.
@@ -18,10 +18,10 @@ Signed-off-by: David Heidelberg <david@ixit.cz>
  2 files changed, 8 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/media/platform/qcom/camss/camss-csiphy.h b/drivers/media/platform/qcom/camss/camss-csiphy.h
-index 9d9657b82f7..2ebb307be18 100644
+index 2d5054819..d19817170 100644
 --- a/drivers/media/platform/qcom/camss/camss-csiphy.h
 +++ b/drivers/media/platform/qcom/camss/camss-csiphy.h
-@@ -30,11 +30,13 @@ struct csiphy_lane {
+@@ -28,11 +28,13 @@ struct csiphy_lane {
  
  /**
   * struct csiphy_lanes_cfg - CSIPHY lanes configuration
@@ -36,10 +36,10 @@ index 9d9657b82f7..2ebb307be18 100644
  	struct csiphy_lane *data;
  	struct csiphy_lane clk;
 diff --git a/drivers/media/platform/qcom/camss/camss.c b/drivers/media/platform/qcom/camss/camss.c
-index 738b3d09bab..f82e9dceb25 100644
+index 84f2b0565..3ee8fd34d 100644
 --- a/drivers/media/platform/qcom/camss/camss.c
 +++ b/drivers/media/platform/qcom/camss/camss.c
-@@ -4876,9 +4876,13 @@ static int camss_parse_endpoint_node(struct device *dev,
+@@ -4533,9 +4533,13 @@ static int camss_parse_endpoint_node(struct device *dev,
  	csd->interface.csiphy_id = vep.base.port;
  
  	mipi_csi2 = &vep.bus.mipi_csi2;

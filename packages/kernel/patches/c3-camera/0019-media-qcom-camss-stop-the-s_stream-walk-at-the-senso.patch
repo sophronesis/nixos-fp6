@@ -1,0 +1,95 @@
+From f7e35480a76a1f791ab16368417f44819a9e30ac Mon Sep 17 00:00:00 2001
+From: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+Date: Sun, 23 Aug 2026 20:05:39 +0200
+Subject: [PATCH 19/20] media: qcom: camss: stop the s_stream walk at the
+ sensor boundary
+
+video_start/stop_streaming() walk the pipeline from the video node and
+call s_stream on every subdev they encounter. A sensor exposing more
+than one subdev (the CCS driver's pixel array/binner/scaler chain)
+starts its whole internal pipeline from the single subdev facing the
+CSIPHY: walking past it programs the sensor a second time through the
+binner and then fails STREAMON with -EINVAL when the pixel array
+rejects s_stream on a pad that is not its source pad.
+
+Stop the walk one subdev past the CSIPHY - the sensor-facing subdev is
+responsible for everything behind it. Single-subdev sensors keep the
+exact walk they had.
+
+Assisted-by: Claude:claude-fable-5
+---
+ .../media/platform/qcom/camss/camss-video.c   | 30 +++++++++++++++++++
+ 1 file changed, 30 insertions(+)
+
+diff --git a/drivers/media/platform/qcom/camss/camss-video.c b/drivers/media/platform/qcom/camss/camss-video.c
+index 831486e14..cb8d7ccda 100644
+--- a/drivers/media/platform/qcom/camss/camss-video.c
++++ b/drivers/media/platform/qcom/camss/camss-video.c
+@@ -240,6 +240,26 @@ static int video_prepare_streaming(struct vb2_queue *q)
+ 	return ret;
+ }
+ 
++/*
++ * A sensor exposing more than one subdev (e.g. the CCS driver's
++ * pixel array/binner/scaler chain) starts and stops its whole internal
++ * pipeline from the single subdev facing the CSIPHY; walking beyond it
++ * would program the sensor repeatedly and trip on sensor-internal pads.
++ * The subdev right after a CSIPHY is that boundary.
++ */
++static bool video_subdev_is_csiphy(struct camss_video *video,
++				   struct v4l2_subdev *subdev)
++{
++	struct camss *camss = video->camss;
++	unsigned int i;
++
++	for (i = 0; i < camss->res->csiphy_num; i++)
++		if (subdev == &camss->csiphy[i].subdev)
++			return true;
++
++	return false;
++}
++
+ static int video_start_streaming(struct vb2_queue *q, unsigned int count)
+ {
+ 	struct camss_video *video = vb2_get_drv_priv(q);
+@@ -247,6 +267,7 @@ static int video_start_streaming(struct vb2_queue *q, unsigned int count)
+ 	struct media_entity *entity;
+ 	struct media_pad *pad;
+ 	struct v4l2_subdev *subdev;
++	bool last_subdev = false;
+ 	int ret;
+ 
+ 	ret = video_device_pipeline_alloc_start(vdev);
+@@ -275,6 +296,10 @@ static int video_start_streaming(struct vb2_queue *q, unsigned int count)
+ 		ret = v4l2_subdev_call(subdev, video, s_stream, 1);
+ 		if (ret < 0 && ret != -ENOIOCTLCMD)
+ 			goto error;
++
++		if (last_subdev)
++			break;
++		last_subdev = video_subdev_is_csiphy(video, subdev);
+ 	}
+ 
+ 	return 0;
+@@ -295,6 +320,7 @@ static void video_stop_streaming(struct vb2_queue *q)
+ 	struct media_entity *entity;
+ 	struct media_pad *pad;
+ 	struct v4l2_subdev *subdev;
++	bool last_subdev = false;
+ 	int ret;
+ 
+ 	entity = &vdev->entity;
+@@ -316,6 +342,10 @@ static void video_stop_streaming(struct vb2_queue *q)
+ 			dev_err(video->camss->dev, "Video pipeline stop failed: %d\n", ret);
+ 			return;
+ 		}
++
++		if (last_subdev)
++			break;
++		last_subdev = video_subdev_is_csiphy(video, subdev);
+ 	}
+ 
+ 	video_device_pipeline_stop(vdev);
+-- 
+2.56.0
+

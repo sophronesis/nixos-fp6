@@ -1,8 +1,8 @@
-From 3c41922740ec92487d2bf88c2363dccd74610ee1 Mon Sep 17 00:00:00 2001
+From ff9358b0914c43aeaab3b950ab6fb7f1bdab8a98 Mon Sep 17 00:00:00 2001
 From: David Heidelberg <david@ixit.cz>
 Date: Wed, 29 Jul 2026 22:19:58 +0200
-Subject: [PATCH] media: qcom: camss: csiphy-3ph: Use odd bits for configuring
- C-PHY lanes
+Subject: [PATCH 03/20] media: qcom: camss: csiphy-3ph: Use odd bits for
+ configuring C-PHY lanes
 
 So far, only D-PHY mode was supported, which uses even bits when enabling
 or masking lanes. For C-PHY configuration, the hardware instead requires
@@ -18,7 +18,7 @@ Signed-off-by: David Heidelberg <david@ixit.cz>
  1 file changed, 16 insertions(+), 9 deletions(-)
 
 diff --git a/drivers/media/platform/qcom/camss/camss-csiphy-3ph-1-0.c b/drivers/media/platform/qcom/camss/camss-csiphy-3ph-1-0.c
-index 3cfb4a37031..c0dbee9936e 100644
+index 723f21c50..713608913 100644
 --- a/drivers/media/platform/qcom/camss/camss-csiphy-3ph-1-0.c
 +++ b/drivers/media/platform/qcom/camss/camss-csiphy-3ph-1-0.c
 @@ -14,6 +14,7 @@
@@ -29,7 +29,7 @@ index 3cfb4a37031..c0dbee9936e 100644
  
  #define CSIPHY_3PH_LNn_CFG1(n)			(0x000 + 0x100 * (n))
  #define CSIPHY_3PH_LNn_CFG1_SWI_REC_DLY_PRG	(BIT(7) | BIT(6))
-@@ -1269,13 +1270,22 @@ static void csiphy_gen2_config_lanes(struct csiphy_device *csiphy,
+@@ -1149,13 +1150,22 @@ static void csiphy_gen2_config_lanes(struct csiphy_device *csiphy,
  
  static u8 csiphy_get_lane_mask(struct csiphy_lanes_cfg *lane_cfg)
  {
@@ -57,7 +57,7 @@ index 3cfb4a37031..c0dbee9936e 100644
  
  	return lane_mask;
  }
-@@ -1317,10 +1327,7 @@ static void csiphy_lanes_enable(struct csiphy_device *csiphy,
+@@ -1196,10 +1206,7 @@ static void csiphy_lanes_enable(struct csiphy_device *csiphy,
  
  	settle_cnt = csiphy_settle_cnt_calc(link_freq, csiphy->timer_clk_rate);
  
