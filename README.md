@@ -53,7 +53,7 @@ batch K1, last checked on the phone 2026-12-04.
 | **multimedia** | | | |
 | 3d acceleration | ✅ works | ✅ works | adreno 810, renderD128 |
 | audio | ❌ broken | ✅ works | speakers (2x aw88261) + handset mic work; a bluetooth headset works too, playback and its mic; earpiece untested |
-| camera | 🟡 partial | 🟡 partial | main imx896 + ultra-wide ov13b10 through libcamera + soft ISP, autofocus on both. no front camera (the s5kkd1 probe fails, so it's dropped from the dtb), one back camera at a time, no 50 MP remosaic |
+| camera | 🟡 partial | 🟡 partial | ✅ main back camera (imx896)<br>✅ ultra-wide back camera (ov13b10)<br>❌ front camera (s5kkd1)<br><br>the front camera has no kernel driver anywhere yet: there is only a dts node that wires it as a generic MIPI CCS sensor, the ccs probe fails, and a failed sensor takes camss down with it, so it's dropped from the dtb. the back cameras run through libcamera + soft ISP with autofocus, one at a time (both route through the same CSID), and stills top out at the binned 4088x3072 (no 50 MP remosaic) |
 | camera flash | ✅ works | ✅ works | `white:flash` led |
 | **connectivity** | | | |
 | wi-fi | 🟡 partial | ✅ works | 2.4 + 5 GHz (board data variant `Fairphone_Gen_6`, `packages/fp6-wifi-board`), self-heal watchdog |
