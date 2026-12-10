@@ -5,6 +5,25 @@ nixos flake for the [fairphone 6](https://wiki.nura.eco/wiki/Fairphone_(Gen._6)_
 16.115: **slot A = nixos, slot B = android** - never write slot B without
 explicit intent.
 
+based on [gian-reto/nixos-fairphone-fp5](https://github.com/gian-reto/nixos-fairphone-fp5),
+the nixos port for the fairphone 5. this repo started as a port of it to the
+fp6 and keeps its layout (see provenance below).
+
+> ⚠️ **do not use `qbootctl` to switch slots for dual boot.** it bricked
+> this phone into EDL, and EDL on the fp6 means the fairphone repair center.
+> the fp6 boots differently from what qbootctl assumes: its bootloader finds
+> the A/B pairs by scanning the partition tables of all 6 UFS luns (34
+> pairs), swaps their type guids and flips the UFS boot lun. qbootctl works
+> from an older fixed partition list and swaps the guids wrongly. the
+> postmarketOS wiki carries the same warning:
+> [linux-msm/qbootctl#4](https://github.com/linux-msm/qbootctl/issues/4)
+> ([possible unbrick instructions](https://github.com/linux-msm/qbootctl/issues/4#issuecomment-6147861211)).
+> switch slots with `fastboot set_active` from a computer (see dual boot
+> below). [`experimental/boot_n2a`](experimental/boot_n2a/) is our own
+> reimplementation of what the fp6's bootloader does on `set_active`,
+> rebuilt from its decompiled `SetActiveSlot`, but its write path has never
+> been run: **untested**, don't use it either.
+
 ## hardware
 
 - qualcomm snapdragon 7s gen 3 (SM7635, "volcano" in android dt-land, "milos" in mainline)
@@ -16,20 +35,60 @@ explicit intent.
 
 ## status
 
-| part | state |
-|---|---|
-| display / gpu / backlight | works (adreno 810 + nt37705 panel) |
-| touchscreen | works |
-| wifi | works - 2.4 GHz only (5 GHz broken upstream, WCN6755) |
-| bluetooth | works |
-| modem / calls / sms / data | works (sim pin auto-unlock via agenix + ModemManager) |
-| keyboard (maliit on-screen) | works - absolute-exec desktop file, see `hosts/minimal` |
-| suspend / screen-off | **disabled at config level** - the phone stays up while charging |
-| first-start wizard | auto-killed ~12 s after session start |
-| sensors (accel/light/prox) | stack packaged (libssc + hexagonrpcd + SSC iio-sensor-proxy) - testing in progress |
-| haptics / thermal zones / hall | works |
-| audio, camera, gps, nfc, fingerprint | broken upstream (nura wiki tracks enablement) |
-| USB gadget (rndis + serial) | flaky after suspend - physical replug re-runs type-C detection |
+feature list and the postmarketOS column come from the device infobox on the
+[postmarketOS wiki](https://wiki.nura.eco/wiki/Fairphone_(Gen._6)_(fairphone-fp6))
+(snapshot 2026-12-10). the nixos column is this config on kernel 7.1.2 +
+batch K1, last checked on the phone 2026-12-04.
+
+| feature | postmarketOS | this nixos | notes |
+|---|---|---|---|
+| **device** | | | |
+| flashing | works | works | boot.img via fastboot to `boot_a`, rootfs on the sd card |
+| usb networking | works | works | rndis `172.16.42.1` + serial gadget, re-bound on resume |
+| internal storage | works | works | UFS is readable; writes are blocked by `modules/block-guard.nix` on purpose (android lives there) |
+| sd card | works | works | holds the nixos rootfs |
+| battery | works | works | pmic-glink battmgr + ucsi |
+| screen | works | works | nt37705 panel, 120 Hz, msm dpu |
+| touchscreen | works | works | |
+| **multimedia** | | | |
+| 3d acceleration | works | works | adreno 810, renderD128 |
+| audio | broken | partial | speakers (2x aw88261) + handset mic work; headset jack and earpiece untested; a BT headset's mic is silent (call audio goes through the dsp) |
+| camera | partial | partial | main imx896 + ultra-wide ov13b10 through libcamera + soft ISP, autofocus on both. no front camera (the s5kkd1 probe fails, so it's dropped from the dtb), one back camera at a time, no 50 MP remosaic |
+| camera flash | works | works | `white:flash` led |
+| **connectivity** | | | |
+| wi-fi | partial | works | 2.4 + 5 GHz (board data variant `Fairphone_Gen_6`, `packages/fp6-wifi-board`), self-heal watchdog |
+| bluetooth | works | works | |
+| gps | broken | untested | patched ModemManager + libqmi git (`packages/modemmanager-fp6`). the engine starts, 0 fixes indoors, never tried under open sky |
+| nfc | broken | partial | s3fwrn5 driver (S3NRN4V) + neard, the adapter powers on; reading a tag is untested |
+| **modem** | | | |
+| calls | partial | partial | VoLTE through imsd registers with Telekom DE (2026-12-04); a real call is untested |
+| sms | works | works | both directions on 2026-07-18 (older kernel), not rechecked since |
+| mobile data | works | works | LTE + 5G NR |
+| **misc** | | | |
+| fde | works | not set up | plain ext4 rootfs |
+| usb otg | works | untested | |
+| fingerprint | broken | works | ft9391 via fingerprintd, reuses android's enrolled prints read-only; unlocks the lock screen |
+| **sensors** | | | |
+| accelerometer | broken | works | qualcomm SSC on the adsp: hexagonrpcd + libssc + iio-sensor-proxy |
+| magnetometer | broken | works | qmc630x |
+| ambient light | broken | works | |
+| proximity | broken | works | |
+| hall effect | works | works | `SW_LID` on gpio-keys |
+| haptics | works | works | aw86938, FF_RUMBLE input device |
+| barometer | broken | works | goertek spl07, through a patched libssc pressure class |
+
+not in the postmarketOS table:
+
+| feature | this nixos | notes |
+|---|---|---|
+| gyroscope | works | up to 500 Hz through libssc (`ssccli`, `fp6-record`). iio-sensor-proxy has no gyro type, so normal apps don't see it |
+| ToF (vl53l3cx) | partial | chip detected (K1 dts node + mainline vl53l1x driver), no ranging - needs ST's L3 driver |
+| hw video decode | works | iris: h264 / hevc / vp9 |
+| hw video encode | partial | encodes, but the stream claims SPS level 1.0 |
+| suspend | partial | s2idle after 5 min idle, on battery only (never on AC). suspending with the screen on hangs the gpu; powerdevil turns the screen off first |
+| moments slider | partial | `SW_MUTE_DEVICE` arrives, nothing handles it |
+| on-screen keyboard | works | fp6-ukb swipe keyboard as kwin's input method |
+| eSIM | untested | |
 
 ## what this config does differently
 
@@ -49,6 +108,22 @@ explicit intent.
 - **sensors**: hexagonrpcd (adsp rootpd + sensorspd) + libssc 0.4.4 +
   iio-sensor-proxy 3.9 built with the SSC backend, hexagonfs firmware from
   [FairBlobs/FP6-firmware](https://github.com/FairBlobs/FP6-firmware)
+- **kernel ccache**: faster kernel rebuilds. on-device kernel builds
+  compile through a persistent ccache in `/var/cache/ccache` (passed into
+  the build sandbox with `nix.settings.extra-sandbox-paths`, made writable
+  for `nixbld` by
+  tmpfiles). `CC` is a small `ccwrap` dispatcher (`packages/kernel`):
+  kconfig probe calls (`-Wa,--version`, `--version`, `/dev/null`, stdin) go
+  straight to gcc, because ccache swallows the assembler banner that
+  `scripts/as-version.sh` parses; everything else runs `ccache gcc`. the
+  `CCACHE_*` settings are exported inside the wrapper (`NOHASHDIR`, 10G,
+  `COMPILERCHECK=content`, `UMASK=002` for the shared nixbld users) -
+  set as derivation attrs they never reach the build under
+  `__structuredAttrs`, and without `NOHASHDIR` each build's unique cwd went
+  into every cache key (0% hits). result: a patch batch rebuilds in ~15 min
+  instead of ~40 (camera C1+C2: 25 real compiles, 7109 cache hits). a
+  kernel config change still rebuilds cold, since every object includes the
+  generated config header
 
 ## layout
 
@@ -108,7 +183,33 @@ re-imaging the phone (host keys regenerate).
 
 ## provenance
 
+- base: [gian-reto/nixos-fairphone-fp5](https://github.com/gian-reto/nixos-fairphone-fp5) -
+  the flake layout, `hosts/minimal`, the bootmac, modem and resize-rootfs
+  modules, the qrtr family (qrtr, qmic, rmtfs, pd-mapper, tqftpserv + their
+  firmware-path patches), pil-squasher and the firmware/kernel package
+  skeletons all started from it, then got adapted to the fp6 (SM7635/milos)
 - kernel: [milos-mainline/linux](https://github.com/milos-mainline/linux)
+- [Catcrafts](https://catcrafts.net/about) (Jorijn van der Graaf, "TheMightyCat"),
+  who brought most of the fp6 up on postmarketOS:
+  - blog: [catcrafts.net/posts](https://catcrafts.net/posts) - a write-up per
+    feature (gps, nfc, audio, calls, sensors, main camera, fingerprint, ...)
+  - git: [forgejo.catcrafts.net/Catcrafts](https://forgejo.catcrafts.net/Catcrafts) -
+    the [milos-linux](https://forgejo.catcrafts.net/Catcrafts/milos-linux)
+    kernel tree (combined-stable + feature branches), fp6-img, imsd,
+    fingerprintd, audioreach-topology
+  - camera: the main camera kernel modules started from his patches - batch
+    C3 0010-0020: the IMX896 sensor driver, the DW9784 AF/OIS driver, the
+    milos csiphy/csid bits and the fp6 camera dts. plus his libcamera fork
+    (`packages/libcamera-fp6`)
+  - also from him: most of the audio batches A1/A2 (A1 also carries Val
+    Packett's aw88261 series) + the topology (`packages/fp6-audio`),
+    most of K1 (NFC, suspend fixes, dts singles), imsd for VoLTE
+    (`packages/imsd`), fingerprintd (`modules/fingerprint.nix`) and the
+    ModemManager gnss8 patches for GPS (`modules/gnss.nix`)
+- other camera work: nondescriptpointer (Thomas Colliers) did the camss
+  platform + ultra-wide bring-up that batch C1+C2 is rebased from (taken from
+  catcrafts' tree); David Heidelberg (with Petr Hodina) wrote the camss C-PHY
+  series, C3 0001-0009
 - device status wiki: [nura wiki - fairphone-fp6](https://wiki.nura.eco/wiki/Fairphone_(Gen._6)_(fairphone-fp6))
 - sensor stack: port of [nura/pmaports MR 7405](https://gitlab.nura.eco/nura/pmaports/-/merge_requests/7405)
   - libssc by Dylan Van Assche, hexagonrpcd from linux-msm, hexagonfs
