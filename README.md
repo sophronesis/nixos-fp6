@@ -231,3 +231,11 @@ re-imaging the phone (host keys regenerate).
   and ships its XML layouts
 - alpine packaging reference: community/hexagonrpcd, community/libssc,
   community/iio-sensor-proxy
+
+## license
+
+MIT, see [LICENSE](LICENSE). this covers the nix code, scripts and docs
+here. third-party patches keep their own licenses (mostly GPL-2.0 kernel
+patches), and the vendor files (`packages/fp6-wifi-board/bdwlan.elf`,
+`packages/sensors-vendor/files`, firmware fetched at build time) are
+proprietary, from fairphone's stock android.
