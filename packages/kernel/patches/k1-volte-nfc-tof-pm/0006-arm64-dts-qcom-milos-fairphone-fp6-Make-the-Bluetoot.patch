@@ -1,0 +1,45 @@
+From d4b0f9539c8f1e887242713e63fcb5f8da517251 Mon Sep 17 00:00:00 2001
+From: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+Date: Thu, 24 Sep 2026 00:37:20 +0200
+Subject: [PATCH 06/10] arm64: dts: qcom: milos-fairphone-fp6: Make the
+ Bluetooth UART wake level triggered
+
+The dedicated wake interrupt of the Bluetooth UART is its RX pad (GPIO 51,
+PDC pin 107) as a falling edge. On Milos the PDC is version 3.2, where
+enabling a pin is a write to its IRQ_i_CFG register, and that write raises
+a spurious edge 30-300 us later: every system suspend was aborted the
+moment dev_pm_arm_wake_irq() enabled the interrupt, with nothing on the
+line (GIC pending bit clean before and right after the write, pad high,
+UART already shut down).
+
+A level interrupt cannot be raised by a stale or spurious edge. With
+IRQ_TYPE_LEVEL_LOW the wake still fires on the start bit of any byte the
+controller sends, and 5 of 5 deep suspend cycles with the wake armed ran
+to their wake source instead of aborting (0 of 15 did before).
+
+Local carry on top of Luca Weiss's "Enable Bluetooth" (FROMLIST v2); the
+finding belongs on that thread.
+
+Assisted-by: LLM
+Signed-off-by: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+(cherry picked from commit 28b0a6b7a7485a94aed5bf41811d3a171659fe79)
+---
+ arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts b/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts
+index fc7c001126a..377f25cc39b 100644
+--- a/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts
++++ b/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts
+@@ -1495,7 +1495,7 @@ &uart5 {
+ &uart11 {
+ 	/delete-property/ interrupts;
+ 	interrupts-extended = <&intc GIC_SPI 586 IRQ_TYPE_LEVEL_HIGH 0>,
+-			      <&tlmm 51 IRQ_TYPE_EDGE_FALLING>;
++			      <&tlmm 51 IRQ_TYPE_LEVEL_LOW>;
+ 
+ 	pinctrl-1 =  <&qup_uart11_sleep_cts>,
+ 		     <&qup_uart11_sleep_rts>,
+-- 
+2.56.0
+

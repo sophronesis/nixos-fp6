@@ -14,6 +14,10 @@ final: prev: {
   firmware-fairphone-fp6 = final.callPackage ../../packages/firmware {};
   fp6-wifi-board = final.callPackage ../../packages/fp6-wifi-board {};
   libcamera-fp6 = final.callPackage ../../packages/libcamera-fp6 {};
+  # dataset recorder: accel + gyro + back cameras on one clock (modules/camera.nix)
+  fp6-record = final.callPackage ../../packages/fp6-record {};
+  # VoLTE: catcrafts' imsd release binaries + bundled musl runtime (modules/volte.nix)
+  imsd-fp6 = final.callPackage ../../packages/imsd {};
   # speaker topology + amp profile + UCM (batch A1, see modules/audio.nix)
   fp6-audio = final.callPackage ../../packages/fp6-audio {};
   # GPS: libqmi git + ModemManager with catcrafts' gnss8 patches (modules/gnss.nix)

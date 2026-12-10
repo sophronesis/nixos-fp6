@@ -29,5 +29,8 @@ in {
     # GNOME Camera: GTK4/libadwaita, adapts to the phone screen, takes the
     # cameras from pipewire through the camera portal
     pkgs.snapshot
+    # `fp6-record NAME`: accel + gyro + camera frames into
+    # ./YYYYMMDD_HHMM_NAME/ until ctrl+c (navigation test datasets)
+    pkgs.fp6-record
   ];
 }

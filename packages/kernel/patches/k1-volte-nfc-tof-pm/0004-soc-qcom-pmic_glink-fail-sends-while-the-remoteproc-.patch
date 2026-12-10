@@ -1,0 +1,168 @@
+From f93da0b00beb4e07b7d38a696b13f99c51e74ce8 Mon Sep 17 00:00:00 2001
+From: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+Date: Sun, 25 Oct 2026 18:35:33 +0100
+Subject: [PATCH 04/10] soc: qcom: pmic_glink: fail sends while the remoteproc
+ is down
+
+When the ADSP crashes, the glink edge stays up until the remoteproc's
+subdevices are stopped, and the PDR notification for the charger service
+never comes from the dead firmware. Until then every pmic_glink send waits
+up to ten seconds for an intent, and a battery or UCSI property read
+blocks its caller for that long per property. On the Fairphone 6 that
+chain stalls journald and upower, and through them the PipeWire clients
+whose open sound-card files the ADSP recovery is itself waiting for.
+
+Register an SSR notifier for the remoteproc behind the link, fail sends
+at once from BEFORE_SHUTDOWN until AFTER_POWERUP, and report the clients
+down for that span.
+
+(cherry picked from commit 9169881dc7335445e142f5d5cbf0fb536bbce1f4)
+---
+ drivers/soc/qcom/Kconfig      |  1 +
+ drivers/soc/qcom/pmic_glink.c | 59 ++++++++++++++++++++++++++++++++---
+ 2 files changed, 56 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/soc/qcom/Kconfig b/drivers/soc/qcom/Kconfig
+index 2caadbbcf83..7416542a2a3 100644
+--- a/drivers/soc/qcom/Kconfig
++++ b/drivers/soc/qcom/Kconfig
+@@ -115,6 +115,7 @@ config QCOM_PMIC_GLINK
+ 	depends on OF
+ 	select AUXILIARY_BUS
+ 	select QCOM_PDR_HELPERS
++	select QCOM_RPROC_COMMON if REMOTEPROC
+ 	select DRM_AUX_HPD_BRIDGE
+ 	help
+ 	  The Qualcomm PMIC GLINK driver provides access, over GLINK, to the
+diff --git a/drivers/soc/qcom/pmic_glink.c b/drivers/soc/qcom/pmic_glink.c
+index 3042261578a..fddd0b8e96f 100644
+--- a/drivers/soc/qcom/pmic_glink.c
++++ b/drivers/soc/qcom/pmic_glink.c
+@@ -11,6 +11,7 @@
+ #include <linux/platform_device.h>
+ #include <linux/rpmsg.h>
+ #include <linux/slab.h>
++#include <linux/remoteproc/qcom_rproc.h>
+ #include <linux/soc/qcom/pdr.h>
+ #include <linux/soc/qcom/pmic_glink.h>
+ #include <linux/spinlock.h>
+@@ -25,6 +26,7 @@ enum {
+ 
+ struct pmic_glink_data {
+ 	unsigned long	client_mask;
++	const char	*ssr_name;
+ 	const char	*charger_pdr_service_name;
+ 	const char	*charger_pdr_service_path;
+ };
+@@ -46,6 +48,10 @@ struct pmic_glink {
+ 	unsigned int client_state;
+ 	unsigned int pdr_state;
+ 	bool pdr_available;
++	/* the remoteproc behind the link is crashed or shutting down */
++	bool remote_down;
++	struct notifier_block ssr_nb;
++	void *ssr_cookie;
+ 
+ 	/* serializing clients list updates */
+ 	spinlock_t client_lock;
+@@ -126,9 +132,8 @@ int pmic_glink_send(struct pmic_glink_client *client, void *data, size_t len)
+ 	int ret;
+ 
+ 	guard(mutex)(&pg->state_lock);
+-	if (!pg->ept) {
++	if (!pg->ept || pg->remote_down)
+ 		return -ECONNRESET;
+-	}
+ 
+ 	start = jiffies;
+ 	for (;;) {
+@@ -217,10 +222,12 @@ static void pmic_glink_state_notify_clients(struct pmic_glink *pg)
+ 	unsigned long flags;
+ 
+ 	if (pg->client_state != SERVREG_SERVICE_STATE_UP) {
+-		if (pg->pdr_state == SERVREG_SERVICE_STATE_UP && pg->ept)
++		if (pg->pdr_state == SERVREG_SERVICE_STATE_UP && pg->ept &&
++		    !pg->remote_down)
+ 			new_state = SERVREG_SERVICE_STATE_UP;
+ 	} else {
+-		if (pg->pdr_state == SERVREG_SERVICE_STATE_DOWN || !pg->ept)
++		if (pg->pdr_state == SERVREG_SERVICE_STATE_DOWN || !pg->ept ||
++		    pg->remote_down)
+ 			new_state = SERVREG_SERVICE_STATE_DOWN;
+ 	}
+ 
+@@ -233,6 +240,35 @@ static void pmic_glink_state_notify_clients(struct pmic_glink *pg)
+ 	}
+ }
+ 
++/*
++ * The remoteproc's crash or shutdown is known here long before the PDR
++ * notification (which the crashed firmware can no longer send) and before
++ * the glink edge is torn down. Until then every send would wait for an
++ * intent from a dead firmware; fail them at once and tell the clients, so a
++ * battery or UCSI read does not block its caller for seconds per property.
++ */
++static int pmic_glink_ssr_notify(struct notifier_block *nb,
++				 unsigned long event, void *data)
++{
++	struct pmic_glink *pg = container_of(nb, struct pmic_glink, ssr_nb);
++
++	guard(mutex)(&pg->state_lock);
++	switch (event) {
++	case QCOM_SSR_BEFORE_SHUTDOWN:
++		pg->remote_down = true;
++		pmic_glink_state_notify_clients(pg);
++		break;
++	case QCOM_SSR_AFTER_POWERUP:
++		pg->remote_down = false;
++		pmic_glink_state_notify_clients(pg);
++		break;
++	default:
++		break;
++	}
++
++	return NOTIFY_OK;
++}
++
+ static void pmic_glink_pdr_callback(int state, char *svc_path, void *priv)
+ {
+ 	struct pmic_glink *pg = priv;
+@@ -351,6 +387,18 @@ static int pmic_glink_probe(struct platform_device *pdev)
+ 		}
+ 	}
+ 
++	if (pg->data->ssr_name) {
++		pg->ssr_nb.notifier_call = pmic_glink_ssr_notify;
++		pg->ssr_nb.priority = 1;
++		pg->ssr_cookie = qcom_register_ssr_notifier(pg->data->ssr_name,
++							    &pg->ssr_nb);
++		if (IS_ERR(pg->ssr_cookie)) {
++			ret = dev_err_probe(&pdev->dev, PTR_ERR(pg->ssr_cookie),
++					    "failed to register ssr notifier\n");
++			goto out_release_aux_devices;
++		}
++	}
++
+ 	mutex_lock(&__pmic_glink_lock);
+ 	__pmic_glink = pg;
+ 	mutex_unlock(&__pmic_glink_lock);
+@@ -376,6 +424,8 @@ static void pmic_glink_remove(struct platform_device *pdev)
+ {
+ 	struct pmic_glink *pg = dev_get_drvdata(&pdev->dev);
+ 
++	if (pg->data->ssr_name)
++		qcom_unregister_ssr_notifier(pg->ssr_cookie, &pg->ssr_nb);
+ 	pdr_handle_release(pg->pdr);
+ 
+ 	if (pg->data->client_mask & BIT(PMIC_GLINK_CLIENT_BATT))
+@@ -395,6 +445,7 @@ static const struct pmic_glink_data pmic_glink_adsp_data = {
+ 		       BIT(PMIC_GLINK_CLIENT_UCSI),
+ 	.charger_pdr_service_name = "tms/servreg",
+ 	.charger_pdr_service_path = "msm/adsp/charger_pd",
++	.ssr_name = "lpass",
+ };
+ 
+ static const struct pmic_glink_data pmic_glink_soccp_data = {
+-- 
+2.56.0
+

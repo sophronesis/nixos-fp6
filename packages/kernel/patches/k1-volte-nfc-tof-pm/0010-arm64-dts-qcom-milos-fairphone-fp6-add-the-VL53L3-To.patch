@@ -1,0 +1,68 @@
+From 5c171fb2369c2eecc3e5e509b76dd4fbf6360f4b Mon Sep 17 00:00:00 2001
+From: sophronesis <13190573+sophronesis@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 11:45:51 +0100
+Subject: [PATCH 10/10] arm64: dts: qcom: milos-fairphone-fp6: add the VL53L3
+ ToF sensor
+
+The time-of-flight ranger at 0x29 on i2c7 was only a comment. Wire it to
+the mainline vl53l1x driver: android drives this VL53L3CX with ST's
+stmvl53l1 stack, and the L3 answers the L1X identification registers.
+Pins from the stock 16.115 dtbo (all 12 Volcano overlays agree): XSHUT
+on tlmm 109 (active low, exposed as a GPIO reset), interrupt on tlmm 113
+(falling edge), both pulled up at 8 mA; power from the vtof LDO that
+tlmm 76 switches, which so far had no consumer.
+
+Needs CONFIG_VL53L1X_I2C and CONFIG_RESET_GPIO. If the chip's model id
+is not 0xEACC the driver logs it and carries on; whether the L1X
+ranging sequence works on an L3 is still to be seen.
+---
+ .../boot/dts/qcom/milos-fairphone-fp6.dts     | 26 ++++++++++++++++++-
+ 1 file changed, 25 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts b/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts
+index e9a82956a69..e2e918a1dfa 100644
+--- a/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts
++++ b/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts
+@@ -1064,7 +1064,24 @@ vreg_l7p: ldo7 {
+ 		};
+ 	};
+ 
+-	/* VL53L3 ToF @ 0x29 */
++	/*
++	 * ST VL53L3CX time-of-flight ranger (android drives it with ST's
++	 * stmvl53l1 stack). Use the mainline VL53L1X driver: the L3 shares the
++	 * L1 register map for identification and single-target ranging.
++	 * XSHUT on tlmm 109 (low = shut down), interrupt on tlmm 113, supply
++	 * from the gpio76-switched vtof LDO - as in the stock dtbo.
++	 */
++	proximity@29 {
++		compatible = "st,vl53l1x";
++		reg = <0x29>;
++
++		interrupts-extended = <&tlmm 113 IRQ_TYPE_EDGE_FALLING>;
++		reset-gpios = <&tlmm 109 GPIO_ACTIVE_LOW>;
++		vdd-supply = <&vreg_vtof_ldo_3p3>;
++
++		pinctrl-0 = <&tof_default>;
++		pinctrl-names = "default";
++	};
+ 
+ 	vibrator@5a {
+ 		compatible = "awinic,aw86938", "awinic,aw86927";
+@@ -1390,6 +1407,13 @@ pd-pins {
+ 		};
+ 	};
+ 
++	tof_default: tof-default-state {
++		pins = "gpio109", "gpio113";
++		function = "gpio";
++		drive-strength = <8>;
++		bias-pull-up;
++	};
++
+ 	ts_active: ts-irq-active-state {
+ 		pins = "gpio19";
+ 		function = "gpio";
+-- 
+2.56.0
+

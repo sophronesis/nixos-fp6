@@ -1,0 +1,48 @@
+From d513feddc77e0eba34f9221881383101f0e9f795 Mon Sep 17 00:00:00 2001
+From: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+Date: Tue, 15 Sep 2026 22:28:26 +0200
+Subject: [PATCH 05/10] arm64: dts: qcom: milos-fairphone-fp6: reserve a
+ ramoops region
+
+The phone has warm-reset itself at USB-C cable events and right after
+the ADSP comes up with a charger attached, leaving nothing in the
+journal: the reset is neither a kernel panic (kernel.panic=120, the
+phone is back within ~20 s) nor a Linux watchdog (none bound). Give
+pstore a 4 MiB ramoops region so the kernel console survives it.
+
+The region is the start of the 100 MiB RAM bank the bootloader hands
+Linux at 0xe2500000, between the modem's rmtfs carveout and the TEE
+regions, away from where ABL places the kernel, initrd and DTB. 2 MiB
+of console, 1 MiB of pmsg, two 512 KiB kmsg dump records.
+
+Signed-off-by: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+Assisted-by: LLM
+(cherry picked from commit 1a9fbedd8ed344cc0c84250242d60f3b3929d6c3)
+---
+ arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts b/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts
+index 3ed59470e5d..fc7c001126a 100644
+--- a/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts
++++ b/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts
+@@ -209,6 +209,16 @@ vph_pwr: regulator-vph-pwr {
+ 		regulator-boot-on;
+ 	};
+ 
++	reserved-memory {
++		ramoops@e2500000 {
++			compatible = "ramoops";
++			reg = <0x0 0xe2500000 0x0 0x400000>;
++			record-size = <0x80000>;
++			console-size = <0x200000>;
++			pmsg-size = <0x100000>;
++		};
++	};
++
+ 	sound {
+ 		compatible = "qcom,milos-sndcard", "qcom,sm8450-sndcard";
+ 		model = "MILOS-Fairphone-Gen6";
+-- 
+2.56.0
+
