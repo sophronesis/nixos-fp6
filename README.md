@@ -5,6 +5,11 @@ nixos flake for the [fairphone 6](https://wiki.nura.eco/wiki/Fairphone_(Gen._6)_
 16.115: **slot A = nixos, slot B = android** - never write slot B without
 explicit intent.
 
+<p align="center">
+  <img src="docs/screenshots/plasma-mobile-fp6-ukb.png" width="300"
+       alt="plasma mobile on the fp6: konsole with the fp6-ukb on-screen keyboard">
+</p>
+
 based on [gian-reto/nixos-fairphone-fp5](https://github.com/gian-reto/nixos-fairphone-fp5),
 the nixos port for the fairphone 5. this repo started as a port of it to the
 fp6 and keeps its layout (see provenance below).
