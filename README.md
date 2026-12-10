@@ -43,52 +43,52 @@ batch K1, last checked on the phone 2026-12-04.
 | feature | postmarketOS | this nixos | notes |
 |---|---|---|---|
 | **device** | | | |
-| flashing | works | works | boot.img via fastboot to `boot_a`, rootfs on the sd card |
-| usb networking | works | works | rndis `172.16.42.1` + serial gadget, re-bound on resume |
-| internal storage | works | works | UFS is readable; writes are blocked by `modules/block-guard.nix` on purpose (android lives there) |
-| sd card | works | works | holds the nixos rootfs |
-| battery | works | works | pmic-glink battmgr + ucsi |
-| screen | works | works | nt37705 panel, 120 Hz, msm dpu |
-| touchscreen | works | works | |
+| flashing | ✅ works | ✅ works | boot.img via fastboot to `boot_a`, rootfs on the sd card |
+| usb networking | ✅ works | ✅ works | rndis `172.16.42.1` + serial gadget, re-bound on resume |
+| internal storage | ✅ works | ✅ works | UFS is readable; writes are blocked by `modules/block-guard.nix` on purpose (android lives there) |
+| sd card | ✅ works | ✅ works | holds the nixos rootfs |
+| battery | ✅ works | ✅ works | pmic-glink battmgr + ucsi |
+| screen | ✅ works | ✅ works | nt37705 panel, 120 Hz, msm dpu |
+| touchscreen | ✅ works | ✅ works | |
 | **multimedia** | | | |
-| 3d acceleration | works | works | adreno 810, renderD128 |
-| audio | broken | partial | speakers (2x aw88261) + handset mic work; headset jack and earpiece untested; a BT headset's mic is silent (call audio goes through the dsp) |
-| camera | partial | partial | main imx896 + ultra-wide ov13b10 through libcamera + soft ISP, autofocus on both. no front camera (the s5kkd1 probe fails, so it's dropped from the dtb), one back camera at a time, no 50 MP remosaic |
-| camera flash | works | works | `white:flash` led |
+| 3d acceleration | ✅ works | ✅ works | adreno 810, renderD128 |
+| audio | ❌ broken | ✅ works | speakers (2x aw88261) + handset mic work; a bluetooth headset works too, playback and its mic; earpiece untested |
+| camera | 🟡 partial | 🟡 partial | main imx896 + ultra-wide ov13b10 through libcamera + soft ISP, autofocus on both. no front camera (the s5kkd1 probe fails, so it's dropped from the dtb), one back camera at a time, no 50 MP remosaic |
+| camera flash | ✅ works | ✅ works | `white:flash` led |
 | **connectivity** | | | |
-| wi-fi | partial | works | 2.4 + 5 GHz (board data variant `Fairphone_Gen_6`, `packages/fp6-wifi-board`), self-heal watchdog |
-| bluetooth | works | works | |
-| gps | broken | untested | patched ModemManager + libqmi git (`packages/modemmanager-fp6`). the engine starts, 0 fixes indoors, never tried under open sky |
-| nfc | broken | partial | s3fwrn5 driver (S3NRN4V) + neard, the adapter powers on; reading a tag is untested |
+| wi-fi | 🟡 partial | ✅ works | 2.4 + 5 GHz (board data variant `Fairphone_Gen_6`, `packages/fp6-wifi-board`), self-heal watchdog |
+| bluetooth | ✅ works | ✅ works | |
+| gps | ❌ broken | ❔ untested | patched ModemManager + libqmi git (`packages/modemmanager-fp6`). the engine starts, 0 fixes indoors, never tried under open sky |
+| nfc | ❌ broken | 🟡 partial | s3fwrn5 driver (S3NRN4V) + neard, the adapter powers on; reading a tag is untested |
 | **modem** | | | |
-| calls | partial | partial | VoLTE through imsd registers with Telekom DE (2026-12-04); a real call is untested |
-| sms | works | works | both directions on 2026-07-18 (older kernel), not rechecked since |
-| mobile data | works | works | LTE + 5G NR |
+| calls | 🟡 partial | 🟡 partial | VoLTE through imsd registers with Telekom DE (2026-12-04); a real call is untested |
+| sms | ✅ works | ✅ works | both directions on 2026-07-18 (older kernel), not rechecked since |
+| mobile data | ✅ works | ✅ works | LTE + 5G NR |
 | **misc** | | | |
-| fde | works | not set up | plain ext4 rootfs |
-| usb otg | works | untested | |
-| fingerprint | broken | works | ft9391 via fingerprintd, reuses android's enrolled prints read-only; unlocks the lock screen |
+| fde | ✅ works | ➖ not set up | plain ext4 rootfs |
+| usb otg | ✅ works | ❔ untested | |
+| fingerprint | ❌ broken | ✅ works | ft9391 via fingerprintd, reuses android's enrolled prints read-only; unlocks the lock screen |
 | **sensors** | | | |
-| accelerometer | broken | works | qualcomm SSC on the adsp: hexagonrpcd + libssc + iio-sensor-proxy |
-| magnetometer | broken | works | qmc630x |
-| ambient light | broken | works | |
-| proximity | broken | works | |
-| hall effect | works | works | `SW_LID` on gpio-keys |
-| haptics | works | works | aw86938, FF_RUMBLE input device |
-| barometer | broken | works | goertek spl07, through a patched libssc pressure class |
+| accelerometer | ❌ broken | ✅ works | qualcomm SSC on the adsp: hexagonrpcd + libssc + iio-sensor-proxy |
+| magnetometer | ❌ broken | ✅ works | qmc630x |
+| ambient light | ❌ broken | ✅ works | |
+| proximity | ❌ broken | ✅ works | |
+| hall effect | ✅ works | ✅ works | `SW_LID` on gpio-keys |
+| haptics | ✅ works | ✅ works | aw86938, FF_RUMBLE input device |
+| barometer | ❌ broken | ✅ works | goertek spl07, through a patched libssc pressure class |
 
 not in the postmarketOS table:
 
 | feature | this nixos | notes |
 |---|---|---|
-| gyroscope | works | up to 500 Hz through libssc (`ssccli`, `fp6-record`). iio-sensor-proxy has no gyro type, so normal apps don't see it |
-| ToF (vl53l3cx) | partial | chip detected (K1 dts node + mainline vl53l1x driver), no ranging - needs ST's L3 driver |
-| hw video decode | works | iris: h264 / hevc / vp9 |
-| hw video encode | partial | encodes, but the stream claims SPS level 1.0 |
-| suspend | partial | s2idle after 5 min idle, on battery only (never on AC). suspending with the screen on hangs the gpu; powerdevil turns the screen off first |
-| moments slider | partial | `SW_MUTE_DEVICE` arrives, nothing handles it |
-| on-screen keyboard | works | fp6-ukb swipe keyboard as kwin's input method |
-| eSIM | untested | |
+| gyroscope | ✅ works | up to 500 Hz through libssc (`ssccli`, `fp6-record`). iio-sensor-proxy has no gyro type, so normal apps don't see it |
+| ToF (vl53l3cx) | 🟡 partial | chip detected (K1 dts node + mainline vl53l1x driver), no ranging - needs ST's L3 driver |
+| hw video decode | ✅ works | iris: h264 / hevc / vp9 |
+| hw video encode | 🟡 partial | encodes, but the stream claims SPS level 1.0 |
+| suspend | 🟡 partial | s2idle after 5 min idle, on battery only (never on AC). suspending with the screen on hangs the gpu; powerdevil turns the screen off first |
+| moments slider | 🟡 partial | `SW_MUTE_DEVICE` arrives, nothing handles it |
+| on-screen keyboard | ✅ works | fp6-ukb swipe keyboard as kwin's input method |
+| eSIM | ❔ untested | |
 
 ## what this config does differently
 
