@@ -110,6 +110,21 @@ not in the postmarketOS table:
   `nixos-fairphone-fp6.ukb.inputMethod = false` brings maliit back
   (`kwinrc` `InputMethod` is set immutable either way, since plasma-mobile
   writes its own over it)
+- **block-guard**: brick protection for android's storage
+  (`modules/block-guard.nix`, added after the qbootctl incident). at boot it
+  makes every UFS lun nixos has no business writing to read-only at the
+  kernel level, so a stray `dd` or qbootctl gets EROFS instead of eating the
+  GPT slot bits. luns are picked by partition label, not by `/dev/sdX`
+  letter: the modemst1/fsg lun stays writable (rmtfs keeps modem NV there),
+  the userdata lun goes read-only per partition except `misc` (the
+  reboot-to-bootloader channel), and every other lun goes read-only as a
+  whole disk, GPT included - that's what guards the boot_a/boot_b slot
+  bits. android's `persist` is guarded too; nixos keeps its own copies of
+  the sensor registry and fingerprint templates in `/var/lib/fp6-persist`.
+  the sd card and usb disks are never touched. it's a safety catch, not a
+  vault: `block-guard off|on|status` lifts and re-arms it, and
+  `fp6-flash-boot` flashes a boot.img to the booted slot from the running
+  system by unlocking only `boot_<slot>`
 - **no suspend**: all sleep targets disabled (`systemd.targets.*`) - a
   suspended phone drops off usb+wifi mid-build and only a cable replug
   revives the gadget
