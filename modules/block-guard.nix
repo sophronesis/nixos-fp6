@@ -36,10 +36,11 @@
         lsblk -rno NAME,PARTLABEL "$1" | while read -r name label; do
           [ -n "$label" ] || continue
           [ "$label" = misc ] && continue
-          # persist: stays rw - the ADSP sensor core writes its calibration
-          # registry there on every boot (android mounts it rw for the same
-          # reason); blocking it kills all sensor bring-up (2026-11-25)
-          [ "$label" = persist ] && continue
+          # persist is guarded like the rest since 2026-12-04: the sensor
+          # registry and the fingerprint templates nixos needs were copied
+          # to /var/lib/fp6-persist and nothing mounts android's persist
+          # any more (the rw allowlist from 2026-11-25 let our chown break
+          # android's sensors)
           blockdev "$2" "/dev/$name"
         done
         echo "block-guard: $1 partitions $2 (misc kept rw for BCB)"
@@ -64,8 +65,17 @@
       *) echo "usage: block-guard on|off|status"; exit 1 ;;
     esac
   '';
+  # flash a boot.img to the booted slot's boot partition from the running
+  # system (no fastboot): unlocks only boot_<slot> on its LUN, after setting
+  # every other partition there read-only on its own, and re-arms on exit.
+  # see the script header (2026-11-30).
+  flashBoot = pkgs.writeShellApplication {
+    name = "fp6-flash-boot";
+    runtimeInputs = with pkgs; [util-linux coreutils findutils gnugrep gnused];
+    text = builtins.readFile ../scripts/fp6-flash-boot.sh;
+  };
 in {
-  environment.systemPackages = [blockGuard];
+  environment.systemPackages = [blockGuard flashBoot];
 
   systemd.services.block-guard = {
     description = "Set unused UFS luns read-only (qbootctl brick guard)";

@@ -1,0 +1,80 @@
+From 2a5bedcb1ce0a304449fa69f79b1d8164504c4d1 Mon Sep 17 00:00:00 2001
+From: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+Date: Thu, 24 Sep 2026 00:31:49 +0200
+Subject: [PATCH 03/10] serial: qcom-geni: Clear interrupts raised while the
+ port is suspending
+
+uart_suspend_port() sets uport->suspended before it stops RX and TX and
+shuts the port down, and it is shutdown() that disables the port's
+interrupt. The interrupt handler bails out with IRQ_NONE while
+uport->suspended is set, so a status raised in that window is never
+cleared, the level-signalled interrupt fires again immediately, and
+after 100000 iterations the core disables it for good:
+
+  irq 190: nobody cared (try booting with the "irqpoll" option)
+  Call trace:
+   ...
+   _raw_spin_unlock_irq+0x20/0x64 (P)
+   qcom_geni_serial_suspend+0x60/0x78
+   platform_pm_suspend+0x50/0xa4
+   device_suspend+0x25c/0x4e4
+  [<00000000f8149451>] qcom_geni_serial_isr
+  Disabling IRQ #190
+
+The port is then dead after resume. Seen on the Fairphone 6 with the
+Bluetooth controller (WCN6755) attached to the UART: the controller still
+sends data while the port is suspending, and one suspend cycle in about
+fifteen leaves Bluetooth non-functional until reboot.
+
+Clear the main, secondary and DMA interrupt status registers in that case
+and report the interrupt as handled. Nothing else can be done with it:
+the port is going down and the tty port is no longer initialized.
+
+Fixes: c4f528795d1a ("tty: serial: msm_geni_serial: Add serial driver support for GENI based QUP")
+Cc: stable@vger.kernel.org
+Assisted-by: LLM
+Signed-off-by: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+(cherry picked from commit 179a1c4b11a2bfa3c58344bfdfa8736a846d451e)
+---
+ drivers/tty/serial/qcom_geni_serial.c | 25 +++++++++++++++++++++++--
+ 1 file changed, 23 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/tty/serial/qcom_geni_serial.c b/drivers/tty/serial/qcom_geni_serial.c
+index 3b0f836a982..4baafe4fa44 100644
+--- a/drivers/tty/serial/qcom_geni_serial.c
++++ b/drivers/tty/serial/qcom_geni_serial.c
+@@ -1067,8 +1067,29 @@ static irqreturn_t qcom_geni_serial_isr(int isr, void *dev)
+ 	struct tty_port *tport = &uport->state->port;
+ 	struct qcom_geni_serial_port *port = to_dev_port(uport);
+ 
+-	if (uport->suspended)
+-		return IRQ_NONE;
++	/*
++	 * uart_suspend_port() sets ->suspended before it stops RX/TX and
++	 * shuts the port down, and it is shutdown() that disables this
++	 * interrupt. A level status raised in between (RX data from a
++	 * device that is not quiet yet, a command cancel completion)
++	 * must still be cleared here, otherwise the interrupt storms
++	 * until the core disables it as spurious and the port is dead
++	 * after resume. Nothing else can be done with it: the port is
++	 * going down and the tty port is no longer initialized.
++	 */
++	if (uport->suspended) {
++		uart_port_lock(uport);
++		m_irq_status = readl(uport->membase + SE_GENI_M_IRQ_STATUS);
++		s_irq_status = readl(uport->membase + SE_GENI_S_IRQ_STATUS);
++		dma_tx_status = readl(uport->membase + SE_DMA_TX_IRQ_STAT);
++		dma_rx_status = readl(uport->membase + SE_DMA_RX_IRQ_STAT);
++		writel(m_irq_status, uport->membase + SE_GENI_M_IRQ_CLEAR);
++		writel(s_irq_status, uport->membase + SE_GENI_S_IRQ_CLEAR);
++		writel(dma_tx_status, uport->membase + SE_DMA_TX_IRQ_CLR);
++		writel(dma_rx_status, uport->membase + SE_DMA_RX_IRQ_CLR);
++		uart_port_unlock(uport);
++		return IRQ_HANDLED;
++	}
+ 
+ 	uart_port_lock(uport);
+ 
+-- 
+2.56.0
+

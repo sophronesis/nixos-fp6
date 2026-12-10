@@ -1,0 +1,149 @@
+From 7a6f23296da17c5cd119b6e9bc8a80a30edb62d1 Mon Sep 17 00:00:00 2001
+From: sophronesis <13190573+sophronesis@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 23:27:44 +0100
+Subject: [PATCH 1/2] sensor: keep the advertised sample rates and let clients
+ pick one
+
+The sample-rate attribute lists every rate a streaming sensor supports,
+but only the first positive one was kept, so a sensor always streamed
+at that rate. On the Fairphone 6 that is 12.5 Hz for the TDK icm4x6xx
+accelerometer and gyroscope - too slow for anything that tracks motion.
+
+Keep the whole list and make the sample-rate property writable: setting
+it picks the slowest advertised rate at or above the requested one (the
+fastest when the request is above all of them) and takes effect on the
+next open. Without a request, the first advertised rate is used as
+before.
+
+The property was registered as a string spec while get_property stored
+a float, so reading it never worked; register it as a float.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/libssc-sensor.c | 65 +++++++++++++++++++++++++++++++++++++++------
+ 1 file changed, 57 insertions(+), 8 deletions(-)
+
+diff --git a/src/libssc-sensor.c b/src/libssc-sensor.c
+index 5947dba..8be0e7e 100644
+--- a/src/libssc-sensor.c
++++ b/src/libssc-sensor.c
+@@ -55,6 +55,7 @@ typedef struct _SSCSensorPrivate {
+ 	guint stream_type;
+ 	gboolean available;
+ 	gfloat sample_rate;
++	GArray *sample_rates;
+ 	gfloat mount_matrix[3][3];
+ 
+ 	SSCClient *client;
+@@ -391,12 +392,24 @@ report_received (SSCClient *self, guint32 msg_id, guint64 uid_high, guint64 uid_
+ 						priv->available = attr_msg->attr[i]->value_array->v[0]->b;
+ 					break;
+ 				case SSC_ATTRIBUTE_SAMPLE_RATE:
+-					/* Only a single sample rate is supported for now. */
++					/*
++					 * Keep every rate the sensor advertises so a
++					 * client can ask for a faster one, but stream at
++					 * the first one unless asked to.
++					 */
++					if (priv->sample_rates)
++						g_array_set_size (priv->sample_rates, 0);
++					else
++						priv->sample_rates = g_array_new (FALSE, FALSE, sizeof (gfloat));
++
+ 					for (gsize j = 0; j < attr_msg->attr[i]->value_array->n_v; j++) {
+ 						if (attr_msg->attr[i]->value_array->v[j]->has_f
+ 						 && attr_msg->attr[i]->value_array->v[j]->f > 0) {
+-							priv->sample_rate = attr_msg->attr[i]->value_array->v[j]->f;
+-							break;
++							gfloat rate = attr_msg->attr[i]->value_array->v[j]->f;
++
++							g_array_append_val (priv->sample_rates, rate);
++							if (priv->sample_rate <= 0.0)
++								priv->sample_rate = rate;
+ 						}
+ 					}
+ 					break;
+@@ -436,6 +449,10 @@ report_received (SSCClient *self, guint32 msg_id, guint64 uid_high, guint64 uid_
+ 		g_debug ("  data-type: %s", priv->data_type);
+ 		g_debug ("  stream-type: %s", priv->stream_type == SSC_STREAM_TYPE_CONTINUOUS ? "continuous" : "on-change");
+ 		g_debug ("  sample-rate: %f Hz", priv->sample_rate);
++		if (priv->sample_rates) {
++			for (guint j = 0; j < priv->sample_rates->len; j++)
++				g_debug ("  sample-rate available: %f Hz", g_array_index (priv->sample_rates, gfloat, j));
++		}
+ 		g_debug ("  available: %s", priv->available ? "yes" : "no");
+ 		if (mount_matrix_attribute_populated) {
+ 			g_debug ("  mount-matrix: [[%f,%f,%f],[%f,%f,%f],[%f,%f,%f]]",
+@@ -744,6 +761,32 @@ async_initable_iface_init (GAsyncInitableIface *iface)
+ 	iface->init_finish = initable_init_finish;
+ }
+ 
++/*
++ * Map a requested rate onto the ones the sensor advertises: the slowest
++ * advertised rate at or above the request, or the fastest one if the
++ * request is above all of them. Without a list, take the request as is.
++ */
++static gfloat
++pick_sample_rate (SSCSensorPrivate *priv, gfloat requested)
++{
++	gfloat best = 0.0;
++	gfloat fastest = 0.0;
++
++	if (!priv->sample_rates || priv->sample_rates->len == 0)
++		return requested;
++
++	for (guint i = 0; i < priv->sample_rates->len; i++) {
++		gfloat rate = g_array_index (priv->sample_rates, gfloat, i);
++
++		if (rate > fastest)
++			fastest = rate;
++		if (rate >= requested && (best <= 0.0 || rate < best))
++			best = rate;
++	}
++
++	return best > 0.0 ? best : fastest;
++}
++
+ static void
+ sensor_set_property (GObject *object, guint prop_id, const GValue *value, GParamSpec *pspec)
+ {
+@@ -764,6 +807,11 @@ sensor_set_property (GObject *object, guint prop_id, const GValue *value, GParam
+ 		case PROP_CLIENT:
+ 			priv->client = g_value_dup_object (value);
+ 			break;
++		case PROP_SAMPLE_RATE:
++			/* 0 keeps the current rate, anything else picks the nearest advertised one */
++			if (g_value_get_float (value) > 0.0)
++				priv->sample_rate = pick_sample_rate (priv, g_value_get_float (value));
++			break;
+ 		default:
+ 			G_OBJECT_WARN_INVALID_PROPERTY_ID (object, prop_id, pspec);
+ 			break;
+@@ -830,6 +878,7 @@ sensor_dispose (GObject *object)
+ 	if (priv->data_type)
+ 		g_free (priv->data_type);
+ 
++	g_clear_pointer (&priv->sample_rates, g_array_unref);
+ 	g_clear_object (&priv->client);
+ }
+ 
+@@ -909,11 +958,11 @@ ssc_sensor_class_init (SSCSensorClass *klass)
+ 	g_object_class_install_property (object_class, PROP_AVAILABLE, properties[PROP_AVAILABLE]);
+ 
+ 	properties[PROP_SAMPLE_RATE] =
+-		g_param_spec_string (SSC_SENSOR_SAMPLE_RATE,
+-				     "Sample rate",
+-				     "The sample rate in Hz supported by the sensor.",
+-				     NULL,
+-				     G_PARAM_READABLE);
++		g_param_spec_float (SSC_SENSOR_SAMPLE_RATE,
++				    "Sample rate",
++				    "The sample rate in Hz the sensor streams at. Setting it picks the slowest advertised rate at or above the requested one (the fastest if none is) and applies on the next open.",
++				    0.0, G_MAXFLOAT, 0.0,
++				    G_PARAM_READWRITE);
+ 	g_object_class_install_property (object_class, PROP_SAMPLE_RATE, properties[PROP_SAMPLE_RATE]);
+ 
+ 	properties[PROP_MOUNT_MATRIX] =
+-- 
+2.56.0
+

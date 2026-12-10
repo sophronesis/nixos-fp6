@@ -1,0 +1,625 @@
+From df235f9d37a00b61e94baf3a26ac547bd1e2d169 Mon Sep 17 00:00:00 2001
+From: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+Date: Thu, 26 Nov 2026 09:05:41 +0100
+Subject: [PATCH] ipa: softisp: awb: Gate the AWB estimate on near-neutral
+ zones
+
+A single large coloured area - typically a coloured light source, e.g.
+an RGB keyboard backlight - defeats whole-frame AWB by design: the
+frame average it produces is statistically identical to that of a
+neutral scene under some other illuminant, so the estimate settles
+confidently at the wrong point (with a cyan-backlit keyboard in the
+frame under a room lamp, a grey desk came out yellow-olive).
+
+Divide the statistics window into 16x12 zones and collect per-zone RGB
+sums alongside the whole-frame sums, over the same unsaturated samples.
+When the tuning data carries a colourGains curve, hand the AWB
+algorithm the means of the zones whose implied gains lie within
+zoneGateMargin of an illuminant the tuning data names - zones some
+plausible illuminant could render grey - and fall back to the
+whole-frame means when fewer than four zones qualify. Zones that are
+too dark or carry too few samples do not vote.
+
+The named illuminants are the colourGains curve, followed as libipa's
+Bayesian search reads it (straight between the white points of two
+entries), and the gain pairs of zoneGateOffCurveGains, for illuminants
+the sensor is calibrated for that the curve does not pass through. A
+zone the source shares with the ambient light still votes when the
+mixture lies within the margin of one of them.
+
+On arm64 at -Os the main camera's sampling loop keeps all but two
+registers busy, and adding to the zone sums per sample cost more than
+a fifth more time per statistics frame on the Fairphone 6. So each
+line is divided once into segments, by zone column and by the
+sharpness window, and the loops only compare x with the end of their
+segment; that costs 5 %. The sharpness and the whole-frame statistics
+are unchanged.
+
+Signed-off-by: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+---
+ .../internal/software_isp/swisp_stats.h       |  28 ++
+ .../internal/software_isp/swstats_cpu.h       |  12 +
+ src/ipa/softisp/algorithms/awb.cpp            | 239 +++++++++++++++++-
+ src/ipa/softisp/algorithms/awb.h              |  18 ++
+ src/libcamera/software_isp/swstats_cpu.cpp    | 121 ++++++++-
+ 5 files changed, 405 insertions(+), 13 deletions(-)
+
+diff --git a/include/libcamera/internal/software_isp/swisp_stats.h b/include/libcamera/internal/software_isp/swisp_stats.h
+index efa286de..ea458eee 100644
+--- a/include/libcamera/internal/software_isp/swisp_stats.h
++++ b/include/libcamera/internal/software_isp/swisp_stats.h
+@@ -60,6 +60,34 @@ struct SwIspStats {
+ 	 * \brief Holds the sharpness of an image
+ 	 */
+ 	uint64_t sharpness;
++	/**
++	 * \brief Number of AWB statistics zone columns
++	 */
++	static constexpr unsigned int kAwbZoneCols = 16;
++	/**
++	 * \brief Number of AWB statistics zone rows
++	 */
++	static constexpr unsigned int kAwbZoneRows = 12;
++	/**
++	 * \brief Per-zone colour channel sums and sample count
++	 *
++	 * The sums are in the same scale as sum_ and cover the same
++	 * unsaturated pixels. uint32_t is large enough: a zone of a 12-bit
++	 * 8192x6144 frame at the stats sampling density sums to at most ~2^26.
++	 */
++	struct AwbZone {
++		uint32_t sumR;
++		uint32_t sumG;
++		uint32_t sumB;
++		uint32_t count;
++	};
++	/**
++	 * \brief Colour channel sums of the unsaturated pixels per image zone
++	 *
++	 * The statistics window is divided into kAwbZoneCols x kAwbZoneRows
++	 * equally sized zones, stored in row-major order.
++	 */
++	std::array<AwbZone, kAwbZoneCols * kAwbZoneRows> awbZones;
+ };
+ 
+ } /* namespace libcamera */
+diff --git a/include/libcamera/internal/software_isp/swstats_cpu.h b/include/libcamera/internal/software_isp/swstats_cpu.h
+index 75c49fd6..69d76e64 100644
+--- a/include/libcamera/internal/software_isp/swstats_cpu.h
++++ b/include/libcamera/internal/software_isp/swstats_cpu.h
+@@ -88,6 +88,18 @@ private:
+ 	using statsProcessFn = void (SwStatsCpu::*)(const uint8_t *src[], unsigned int y, SwIspStats &stats);
+ 	using processFrameFn = void (SwStatsCpu::*)(MappedFrameBuffer &in);
+ 
++	struct LineSegment {
++		unsigned int end;
++		uint16_t zone;
++		bool sharp;
++	};
++
++	/* A line's zone columns, two of them split once by the sharpness window */
++	static constexpr unsigned int kMaxLineSegments = SwIspStats::kAwbZoneCols + 2;
++
++	void lineSegments(LineSegment *segments, unsigned int lineLength,
++			  unsigned int y) const;
++
+ 	int setupStandardBayerOrder(BayerFormat::Order order);
+ 	/* Bayer 8 bpp unpacked */
+ 	void statsBGGR8Line0(const uint8_t *src[], unsigned int y, SwIspStats &stats);
+diff --git a/src/ipa/softisp/algorithms/awb.cpp b/src/ipa/softisp/algorithms/awb.cpp
+index fb9bcb06..8d0b9bbe 100644
+--- a/src/ipa/softisp/algorithms/awb.cpp
++++ b/src/ipa/softisp/algorithms/awb.cpp
+@@ -7,12 +7,51 @@
+ 
+ #include "awb.h"
+ 
++#include <algorithm>
++#include <cmath>
++#include <errno.h>
++#include <limits>
++#include <map>
+ #include <stdint.h>
+ 
+ #include <libcamera/base/log.h>
+ 
+ #include <libcamera/control_ids.h>
+ 
++namespace {
++
++constexpr double kDefaultZoneGateMargin = 0.35;
++
++/*
++ * The gate follows the colourGains curve in gain space as libipa's Bayesian
++ * search reads it: straight between the white points of two entries, which
++ * are the reciprocals of their gains. That is a bend in gain space, followed
++ * in this many straight steps per pair of entries.
++ */
++constexpr unsigned int kCurveSteps = 16;
++
++/*
++ * Zone gating thresholds. A zone votes only when it carries enough samples
++ * to trust its means (kZoneMinSamples) and its green mean clears the black
++ * level by at least kZoneMinSignal, in the 8-bit scale of the statistics.
++ * The implied per-zone gains are capped at kZoneMaxGain to keep the curve
++ * distance finite for almost-black channels. Fewer than kZoneMinIncluded
++ * voting zones means the scene carries no usable spatial signal and the
++ * whole-frame means are used instead.
++ */
++constexpr unsigned int kZoneMinSamples = 16;
++constexpr double kZoneMinSignal = 2.0;
++constexpr double kZoneMaxGain = 8.0;
++constexpr unsigned int kZoneMinIncluded = 4;
++
++/* What the gate takes as a gain or as the margin. */
++bool isPositive(double value)
++{
++	return std::isfinite(value) && value > 0.0;
++}
++
++} /* namespace */
++
+ namespace libcamera {
+ 
+ LOG_DEFINE_CATEGORY(IPASoftIspAwb)
+@@ -75,7 +114,114 @@ private:
+  */
+ int Awb::init(IPAContext &context, const ValueNode &tuningData)
+ {
+-	return awbAlgo_.init(tuningData, context.ctrlMap);
++	int ret = awbAlgo_.init(tuningData, context.ctrlMap);
++	if (ret)
++		return ret;
++
++	return initZoneGate(tuningData);
++}
++
++/*
++ * With a colourGains curve of at least two points in the tuning data, three
++ * further keys control spatial (zone-gated) AWB:
++ *
++ * - Awb:
++ *     zoneGating: true        # vote with near-neutral zones only
++ *     zoneGateMargin: 0.35    # max distance for a zone to vote
++ *     zoneGateOffCurveGains:  # [ R gain, B gain ] of further illuminants
++ *       - [ 1.87, 2.39 ]
++ *
++ * The means handed to the AWB algorithm are then taken from the statistics
++ * zones whose implied gains lie within zoneGateMargin of the curve, or of
++ * one of the zoneGateOffCurveGains pairs, in (R gain, B gain) space. The
++ * pairs are for illuminants the sensor is calibrated for that the curve
++ * does not pass through.
++ */
++int Awb::initZoneGate(const ValueNode &tuningData)
++{
++	gainCurve_.clear();
++	offCurveGains_.clear();
++	zoneGating_ = false;
++
++	const ValueNode &curve = tuningData["colourGains"];
++	if (!curve.isList())
++		return 0;
++
++	/* Ordered by colour temperature, as libipa interpolates the curve. */
++	std::map<double, GainPoint> points;
++	for (const ValueNode &node : curve.asList()) {
++		std::optional<double> ct = node["ct"].get<double>();
++		std::optional<Vector<double, 2>> gains =
++			node["gains"].get<Vector<double, 2>>();
++		if (!ct || !gains || !isPositive((*gains)[0]) ||
++		    !isPositive((*gains)[1]))
++			return 0;
++
++		points[*ct] = { (*gains)[0], (*gains)[1] };
++	}
++
++	if (points.size() < 2)
++		return 0;
++
++	const GainPoint *prev = nullptr;
++	for (const auto &[ct, point] : points) {
++		for (unsigned int i = 1; prev && i < kCurveSteps; i++) {
++			const double t = static_cast<double>(i) / kCurveSteps;
++			gainCurve_.push_back({
++				1.0 / ((1.0 - t) / prev->rGain + t / point.rGain),
++				1.0 / ((1.0 - t) / prev->bGain + t / point.bGain),
++			});
++		}
++
++		gainCurve_.push_back(point);
++		prev = &point;
++	}
++
++	const std::optional<bool> enabled = tuningData["zoneGating"].get<bool>();
++	if (tuningData.contains("zoneGating") && !enabled) {
++		LOG(IPASoftIspAwb, Error) << "zoneGating must be true or false";
++		return -EINVAL;
++	}
++
++	const std::optional<double> distance =
++		tuningData["zoneGateMargin"].get<double>();
++	if (tuningData.contains("zoneGateMargin") &&
++	    (!distance || !isPositive(*distance))) {
++		LOG(IPASoftIspAwb, Error)
++			<< "zoneGateMargin must be a finite positive number";
++		return -EINVAL;
++	}
++
++	zoneGating_ = enabled.value_or(true);
++	zoneGateMargin_ = distance.value_or(kDefaultZoneGateMargin);
++
++	const ValueNode &offCurve = tuningData["zoneGateOffCurveGains"];
++	if (offCurve && !offCurve.isList()) {
++		LOG(IPASoftIspAwb, Error)
++			<< "zoneGateOffCurveGains must be a list of gain pairs";
++		return -EINVAL;
++	}
++
++	for (const ValueNode &node : offCurve.asList()) {
++		std::optional<Vector<double, 2>> gains =
++			node.get<Vector<double, 2>>();
++		if (!gains || !isPositive((*gains)[0]) ||
++		    !isPositive((*gains)[1])) {
++			LOG(IPASoftIspAwb, Error)
++				<< "zoneGateOffCurveGains takes pairs of finite positive gains";
++			return -EINVAL;
++		}
++
++		offCurveGains_.push_back({ (*gains)[0], (*gains)[1] });
++	}
++
++	LOG(IPASoftIspAwb, Info)
++		<< "Zone gating " << (zoneGating_ ? "on" : "off")
++		<< ", margin " << zoneGateMargin_ << ", gain curve of "
++		<< points.size() << " points, "
++		<< offCurveGains_.size() << " gains off it";
++
++	return 0;
+ }
+ 
+ /**
+@@ -111,6 +257,91 @@ void Awb::prepare(IPAContext &context,
+ 	params->gains = frameContext.awb.gains;
+ }
+ 
++/*
++ * Distance in gain space from the nearer of the colourGains curve and the
++ * zoneGateOffCurveGains pairs.
++ */
++double Awb::curveDistance(double rGain, double bGain) const
++{
++	double best2 = std::numeric_limits<double>::max();
++
++	for (unsigned int i = 0; i + 1 < gainCurve_.size(); i++) {
++		const GainPoint &p0 = gainCurve_[i];
++		const GainPoint &p1 = gainCurve_[i + 1];
++		const double dr = p1.rGain - p0.rGain;
++		const double db = p1.bGain - p0.bGain;
++		const double len2 = dr * dr + db * db;
++		double t = 0.0;
++		if (len2 > 0.0)
++			t = ((rGain - p0.rGain) * dr + (bGain - p0.bGain) * db) / len2;
++		t = std::clamp(t, 0.0, 1.0);
++		const double qr = p0.rGain + t * dr;
++		const double qb = p0.bGain + t * db;
++		best2 = std::min(best2, (rGain - qr) * (rGain - qr) +
++					(bGain - qb) * (bGain - qb));
++	}
++
++	for (const GainPoint &p : offCurveGains_)
++		best2 = std::min(best2, (rGain - p.rGain) * (rGain - p.rGain) +
++					(bGain - p.bGain) * (bGain - p.bGain));
++
++	return std::sqrt(best2);
++}
++
++/*
++ * Compute the RGB means from the near-neutral image zones only.
++ *
++ * A large coloured area, typically a coloured light source, gives the same
++ * frame average as a neutral scene under some other illuminant, so a
++ * whole-frame estimate is confidently wrong. Per zone the two differ: a zone
++ * votes only when the gains that would render it grey lie close to the curve
++ * or to one of the off-curve gains. Returns nullopt when too few zones vote;
++ * the caller then uses the whole-frame means.
++ */
++std::optional<RGB<double>> Awb::gatedRgbMeans(const SwIspStats *stats,
++					      double blackLevel) const
++{
++	double sumR = 0.0, sumG = 0.0, sumB = 0.0;
++	uint64_t count = 0;
++	unsigned int eligible = 0, included = 0;
++
++	for (const SwIspStats::AwbZone &zone : stats->awbZones) {
++		if (zone.count < kZoneMinSamples)
++			continue;
++
++		const double r = static_cast<double>(zone.sumR) / zone.count - blackLevel;
++		const double g = static_cast<double>(zone.sumG) / zone.count - blackLevel;
++		const double b = static_cast<double>(zone.sumB) / zone.count - blackLevel;
++		if (g < kZoneMinSignal)
++			continue;
++
++		eligible++;
++
++		const double gR = g / std::max(r, g / kZoneMaxGain);
++		const double gB = g / std::max(b, g / kZoneMaxGain);
++		if (curveDistance(gR, gB) > zoneGateMargin_)
++			continue;
++
++		included++;
++		sumR += r * zone.count;
++		sumG += g * zone.count;
++		sumB += b * zone.count;
++		count += zone.count;
++	}
++
++	if (included < kZoneMinIncluded || sumR <= 0.0 || sumB <= 0.0) {
++		LOG(IPASoftIspAwb, Debug)
++			<< "zone gate: " << included << "/" << eligible
++			<< " zones, falling back to whole-frame";
++		return std::nullopt;
++	}
++
++	LOG(IPASoftIspAwb, Debug)
++		<< "zone gate: " << included << "/" << eligible << " zones vote";
++
++	return RGB<double>{ { sumR / count, sumG / count, sumB / count } };
++}
++
+ SoftIspAwbStats Awb::calculateRgbMeans(IPAContext &context,
+ 				       const SwIspStats *stats) const
+ {
+@@ -119,6 +350,12 @@ SoftIspAwbStats Awb::calculateRgbMeans(IPAContext &context,
+ 
+ 	const uint8_t blackLevel = context.activeState.blc.level;
+ 
++	if (zoneGating_) {
++		std::optional<RGB<double>> means = gatedRgbMeans(stats, blackLevel);
++		if (means)
++			return SoftIspAwbStats(*means);
++	}
++
+ 	const uint64_t nPixels = stats->numPixels_;
+ 
+ 	/*
+diff --git a/src/ipa/softisp/algorithms/awb.h b/src/ipa/softisp/algorithms/awb.h
+index c92bdbfd..ce0a78c7 100644
+--- a/src/ipa/softisp/algorithms/awb.h
++++ b/src/ipa/softisp/algorithms/awb.h
+@@ -7,10 +7,14 @@
+ 
+ #pragma once
+ 
++#include <optional>
++#include <vector>
++
+ #include <libcamera/controls.h>
+ 
+ #include "libcamera/internal/software_isp/debayer_params.h"
+ #include "libcamera/internal/value_node.h"
++#include "libcamera/internal/vector.h"
+ 
+ #include "libipa/awb.h"
+ #include "libipa/fixedpoint.h"
+@@ -48,6 +52,15 @@ public:
+ 		     ControlList &metadata) override;
+ 
+ private:
++	struct GainPoint {
++		double rGain;
++		double bGain;
++	};
++
++	int initZoneGate(const ValueNode &tuningData);
++	double curveDistance(double rGain, double bGain) const;
++	std::optional<RGB<double>> gatedRgbMeans(const SwIspStats *stats,
++						 double blackLevel) const;
+ 	SoftIspAwbStats calculateRgbMeans(IPAContext &context,
+ 					  const SwIspStats *stats) const;
+ 
+@@ -57,6 +70,11 @@ private:
+ 	 * reasonable.
+ 	 */
+ 	AwbAlgorithm<UQ<2, 8>> awbAlgo_;
++
++	std::vector<GainPoint> gainCurve_;
++	std::vector<GainPoint> offCurveGains_;
++	bool zoneGating_ = false;
++	double zoneGateMargin_ = 0.0;
+ };
+ 
+ } /* namespace ipa::softisp::algorithms */
+diff --git a/src/libcamera/software_isp/swstats_cpu.cpp b/src/libcamera/software_isp/swstats_cpu.cpp
+index c94871bc..789107e5 100644
+--- a/src/libcamera/software_isp/swstats_cpu.cpp
++++ b/src/libcamera/software_isp/swstats_cpu.cpp
+@@ -11,6 +11,9 @@
+ 
+ #include "libcamera/internal/software_isp/swstats_cpu.h"
+ 
++#include <algorithm>
++#include <limits.h>
++
+ #include <libcamera/base/log.h>
+ 
+ #include <libcamera/stream.h>
+@@ -181,11 +184,74 @@ static constexpr unsigned int kRedYMul = 77; /* 0.299 * 256 */
+ static constexpr unsigned int kGreenYMul = 150; /* 0.587 * 256 */
+ static constexpr unsigned int kBlueYMul = 29; /* 0.114 * 256 */
+ 
++/**
++ * \struct SwStatsCpu::LineSegment
++ * \brief A stretch of a line over which the statistics book to the same places
++ *
++ * \var SwStatsCpu::LineSegment::end
++ * \brief The x position the segment ends before, in the units the sampling
++ * loop counts in
++ *
++ * \var SwStatsCpu::LineSegment::zone
++ * \brief The index of the AWB zone the colour sums of the segment belong to
++ *
++ * \var SwStatsCpu::LineSegment::sharp
++ * \brief Whether the segment lies in the window the sharpness is gathered over
++ */
++
++/**
++ * \brief Divide a line into segments
++ * \param[out] segments The segments, at most kMaxLineSegments
++ * \param[in] lineLength The upper bound of the sampling loop of the line
++ * \param[in] y The y coordinate of the line, relative to the window
++ *
++ * Along a line two things change at known x positions: the AWB zone the colour
++ * sums belong to, and whether the samples are in the sharpness window. The
++ * zone columns divide the line evenly. The sharpness metric is only gathered
++ * over the centre fifth of the frame's width and height, which is where the
++ * subject an autofocus run should focus on normally is. The last segment has
++ * no end the sampling loop would reach.
++ */
++void SwStatsCpu::lineSegments(LineSegment *segments, unsigned int lineLength,
++			      unsigned int y) const
++{
++	const unsigned int height = window_.height;
++	const unsigned int zRow = std::min(y * SwIspStats::kAwbZoneRows / height,
++					   SwIspStats::kAwbZoneRows - 1) *
++				  SwIspStats::kAwbZoneCols;
++	const bool sharpRow = y >= height * 2 / 5 && y < height * 3 / 5;
++	const unsigned int sharpXBegin = sharpRow ? lineLength * 2 / 5 : UINT_MAX;
++	const unsigned int sharpXEnd = sharpRow ? lineLength * 3 / 5 : UINT_MAX;
++
++	unsigned int x = 0;
++	unsigned int col = 0;
++
++	for (;;) {
++		const unsigned int zEndX =
++			col + 1 < SwIspStats::kAwbZoneCols
++				? (col + 1) * lineLength / SwIspStats::kAwbZoneCols
++				: UINT_MAX;
++		const unsigned int sharpNextX = x < sharpXBegin ? sharpXBegin :
++						x < sharpXEnd ? sharpXEnd : UINT_MAX;
++
++		segments->end = std::min(zEndX, sharpNextX);
++		segments->zone = zRow + col;
++		segments->sharp = x >= sharpXBegin && x < sharpXEnd;
++
++		x = segments->end;
++		if (x == UINT_MAX)
++			break;
++
++		if (x == zEndX)
++			col++;
++		segments++;
++	}
++}
++
+ /*
+- * The sharpness metric is only gathered over the centre fifth of the frame,
+- * which is where the subject an autofocus run should focus on normally is.
+  * \a lineLength is the upper bound of the sampling loop of the caller, in the
+- * units that loop counts in (pixels or bytes depending on the format).
++ * units that loop counts in (pixels or bytes depending on the format). seg is
++ * the segment of the line the loop is in, see lineSegments().
+  */
+ #define SWSTATS_START_LINE_STATS(pixel_t, lineLength) \
+ 	pixel_t r, g, g2, b;              \
+@@ -199,18 +265,39 @@ static constexpr unsigned int kBlueYMul = 29; /* 0.114 * 256 */
+ 	uint64_t sharpness = 0;           \
+ 	uint64_t sharpSumG = 0;           \
+ 	unsigned int sharpCount = 0;      \
+-	const unsigned int sharpXBegin = (lineLength) * 2 / 5;              \
+-	const unsigned int sharpXEnd = (lineLength) * 3 / 5;                \
+-	const bool sharpRow = y >= window_.height * 2 / 5 &&                \
+-			      y < window_.height * 3 / 5;
++	LineSegment segments[kMaxLineSegments];         \
++	lineSegments(segments, (lineLength), y);        \
++	const LineSegment *seg = segments;              \
++	unsigned int segEnd = seg->end;                 \
++	bool sharp = seg->sharp;
++
++/* Book the colour sums to the frame and to the zone of the segment. */
++#define SWSTATS_BOOK_SUMS()                         \
++	stats.sum_.r() += sumR;                     \
++	stats.sum_.g() += sumG;                     \
++	stats.sum_.b() += sumB;                     \
++	stats.numPixels_ += nSamples;               \
++	stats.awbZones[seg->zone].sumR += sumR;     \
++	stats.awbZones[seg->zone].sumG += sumG;     \
++	stats.awbZones[seg->zone].sumB += sumB;     \
++	stats.awbZones[seg->zone].count += nSamples;
+ 
+ /*
+  * Sharpness is the sum of the squared differences between green samples two
+  * sampling steps apart; skipping one sample keeps the metric away from the
+  * highest spatial frequencies, where sensor noise dominates.  gPrev/gPrev2 are
+  * updated for every sample so that the window always has valid history.
++ *
++ * At a segment's end the colour sums are booked, and start again for the next.
+  */
+ #define SWSTATS_ACCUMULATE_LINE_STATS(div)      \
++	while (x >= segEnd) {                   \
++		SWSTATS_BOOK_SUMS()             \
++		sumR = sumG = sumB = nSamples = 0; \
++		seg++;                          \
++		segEnd = seg->end;              \
++		sharp = seg->sharp;             \
++	}                                       \
+ 	if (r < kSaturationThreshold * (div) && \
+ 	    g < kSaturationThreshold * (div) && \
+ 	    b < kSaturationThreshold * (div)) { \
+@@ -224,7 +311,7 @@ static constexpr unsigned int kBlueYMul = 29; /* 0.114 * 256 */
+ 	yVal += g * kGreenYMul;                 \
+ 	yVal += b * kBlueYMul;                  \
+ 	stats.yHistogram[yVal * SwIspStats::kYHistogramSize / (256 * 256 * (div))]++; \
+-	if (sharpRow && x >= sharpXBegin && x < sharpXEnd) { \
++	if (sharp) { \
+ 		const int64_t gDiff = static_cast<int64_t>(g) - gPrev2; \
+ 		sharpness += gDiff * gDiff; \
+ 		sharpSumG += g; \
+@@ -239,10 +326,7 @@ static constexpr unsigned int kBlueYMul = 29; /* 0.114 * 256 */
+  * keeps moving while an autofocus sweep runs.
+  */
+ #define SWSTATS_FINISH_LINE_STATS() \
+-	stats.sum_.r() += sumR;     \
+-	stats.sum_.g() += sumG;     \
+-	stats.sum_.b() += sumB;     \
+-	stats.numPixels_ += nSamples; \
++	SWSTATS_BOOK_SUMS()         \
+ 	if (sharpCount) {           \
+ 		const uint64_t meanG = sharpSumG / sharpCount; \
+ 		if (meanG) \
+@@ -477,6 +561,7 @@ void SwStatsCpu::startFrame(uint32_t frame)
+ 		s.numPixels_ = 0;
+ 		s.yHistogram.fill(0);
+ 		s.sharpness = 0;
++		s.awbZones.fill({ 0, 0, 0, 0 });
+ 	}
+ }
+ 
+@@ -496,15 +581,27 @@ void SwStatsCpu::finishFrame(uint32_t frame, uint32_t bufferId)
+ 		sharedStats_->numPixels_ = 0;
+ 		sharedStats_->sharpness = 0;
+ 		sharedStats_->yHistogram.fill(0);
++		sharedStats_->awbZones.fill({ 0, 0, 0, 0 });
+ 		for (const auto &s : stats_) {
+ 			sharedStats_->sharpness += s.sharpness;
+ 			sharedStats_->sum_ += s.sum_;
+ 			sharedStats_->numPixels_ += s.numPixels_;
+ 			for (unsigned int j = 0; j < SwIspStats::kYHistogramSize; j++)
+ 				sharedStats_->yHistogram[j] += s.yHistogram[j];
++			for (unsigned int j = 0; j < sharedStats_->awbZones.size(); j++) {
++				sharedStats_->awbZones[j].sumR += s.awbZones[j].sumR;
++				sharedStats_->awbZones[j].sumG += s.awbZones[j].sumG;
++				sharedStats_->awbZones[j].sumB += s.awbZones[j].sumB;
++				sharedStats_->awbZones[j].count += s.awbZones[j].count;
++			}
+ 		}
+ 
+ 		sharedStats_->sum_ >>= sumShift_;
++		for (SwIspStats::AwbZone &zone : sharedStats_->awbZones) {
++			zone.sumR >>= sumShift_;
++			zone.sumG >>= sumShift_;
++			zone.sumB >>= sumShift_;
++		}
+ 	}
+ 
+ 	sharedStats_->valid = valid;

@@ -1,0 +1,45 @@
+From 268ed8d4be65182d9457f0021995bd588bde7378 Mon Sep 17 00:00:00 2001
+From: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+Date: Sat, 31 Oct 2026 20:18:09 +0100
+Subject: [PATCH 07/10] arm64: dts: qcom: milos-fairphone-fp6: disable the QCE
+ node
+
+QCE is BROKEN since df373d39c6f0 ("crypto: qce - Mark QCE as BROKEN"), so
+nothing binds crypto@1dfa000 any more while the node stays enabled in
+milos.dtsi. It is an interconnect consumer (aggre2_noc MASTER_CRYPTO,
+mc_virt SLAVE_EBI1): a consumer that never probes keeps fw_devlink's strict
+sync_state from running for the two qnoc-milos providers ("sync_state()
+pending due to 1dfa000.crypto"), and icc_sync_state() clears the
+registration-time INT_MAX floors only once every provider has synced. Every
+interconnect node on the FP6 therefore sits at avg/peak 2147483647 in all
+buckets, the sleep bucket included: DDR and the NoCs at maximum vote for the
+whole uptime (debugfs interconnect_summary on 7.3; the 7.2 boots synced
+because QCE still bound the node).
+
+Disable the node for the FP6 until upstream disables it or un-breaks the
+driver. A disabled node creates no device and no consumer link.
+
+Signed-off-by: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+(cherry picked from commit c35fa276b496d8c9b7bc3885f751a3ab454be424)
+---
+ arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts b/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts
+index 377f25cc39b..97a17040235 100644
+--- a/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts
++++ b/arch/arm64/boot/dts/qcom/milos-fairphone-fp6.dts
+@@ -913,6 +913,10 @@ eeprom@51 {
+ 	};
+ };
+ 
++&crypto {
++	status = "disabled";
++};
++
+ &gcc {
+ 	protected-clocks = <GCC_PCIE_1_AUX_CLK>, <GCC_PCIE_1_AUX_CLK_SRC>,
+ 			   <GCC_PCIE_1_CFG_AHB_CLK>, <GCC_PCIE_1_MSTR_AXI_CLK>,
+-- 
+2.56.0
+

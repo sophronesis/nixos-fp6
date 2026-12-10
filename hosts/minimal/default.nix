@@ -14,6 +14,8 @@
     ../../modules/bootmac.nix
     # brick guard: UFS luns read-only at boot (2026-08-18, post-qbootctl)
     ../../modules/block-guard.nix
+    # wall clock across reboots without network: rtc + saved offset (2026-12-04)
+    ../../modules/rtc-offset.nix
     # internal speakers: topology, amp profile, UCM (kernel batch A1)
     ../../modules/audio.nix
     # GPS: patched ModemManager for the gnss8 engine + geoclue (userspace only)
@@ -25,6 +27,12 @@
     # fingerprint: fingerprintd, read-only on android's enrolled fingers
     # (needs CONFIG_QCOMTEE - inert until /dev/tee0 exists)
     ../../modules/fingerprint.nix
+    # cameras: libcamera-fp6 (sensor helpers, soft-ISP AF/AWB) into pipewire
+    # + Snapshot (batch C3 userspace)
+    ../../modules/camera.nix
+    # VoLTE (imsd) + NFC reading (neard) - kernel side is batch K1
+    ../../modules/volte.nix
+    ../../modules/nfc.nix
   ];
 
   networking = {
@@ -41,34 +49,38 @@
       # NEVER let NM touch the usb gadget: 172.16.42.1 + the laptop cable is
       # the debugging lifeline and is configured by the usb-gadget service
       unmanaged = ["usb0" "rmnet*"];
+      # home wifi ssids + key live in secrets/wifi.age (agenix, same
+      # recipients as the sim pin); NM-ensure-profiles envsubst's the
+      # $WLAN_* vars below from the decrypted env file
+      ensureProfiles.environmentFiles = [config.age.secrets.wifi-env.path];
       ensureProfiles.profiles = {
         # 2.4GHz outranks 5G on purpose: from the phone's usual spot the 5G
         # AP is at -97dBm (measured 2026-07-18) and NM flap-loops on it
         # (seen 2026-08-18 night). 5G remains for manual use near the AP.
         wlan-5g = {
           connection = {
-            id = "REDACTED_SSID-5G";
+            id = "$WLAN_SSID_5G";
             type = "wifi";
             autoconnect = true;
             autoconnect-priority = 5;
           };
-          wifi.ssid = "REDACTED_SSID-5G";
+          wifi.ssid = "$WLAN_SSID_5G";
           wifi-security = {
             key-mgmt = "wpa-psk";
-            psk = "REDACTED_WIFI_PSK";
+            psk = "$WLAN_PSK";
           };
         };
         wlan-24 = {
           connection = {
-            id = "REDACTED_SSID";
+            id = "$WLAN_SSID";
             type = "wifi";
             autoconnect = true;
             autoconnect-priority = 10;
           };
-          wifi.ssid = "REDACTED_SSID";
+          wifi.ssid = "$WLAN_SSID";
           wifi-security = {
             key-mgmt = "wpa-psk";
-            psk = "REDACTED_WIFI_PSK";
+            psk = "$WLAN_PSK";
           };
         };
         telekom = {
@@ -124,6 +136,10 @@
   # activation, consumed by the sim-pin-unlock service
   age.secrets.sim-pin.file = ../../secrets/sim-pin.age;
   nixos-fairphone-fp6.modem.pinFile = config.age.secrets.sim-pin.path;
+  # home wifi ssids + psk as an env file for networkmanager.ensureProfiles
+  age.secrets.wifi-env.file = ../../secrets/wifi.age;
+  # sph's login/lock-screen password hash (users.users.sph.hashedPasswordFile)
+  age.secrets.sph-password.file = ../../secrets/sph-password.age;
 
   # comma: run anything via `, foo` with the prebuilt nix-index db
   programs.nix-index-database.comma.enable = true;
@@ -134,8 +150,9 @@
 
   # while charging: never blank or lock the screen (2026-11-25 user request).
   # plasma 6 powerdevil profiles live in powerdevilrc (the old
-  # powermanagementprofilesrc is migrated away). AC = plugged in; battery
-  # behavior stays at the plasma defaults.
+  # powermanagementprofilesrc is migrated away). AC = plugged in. on battery
+  # (2026-12-02): suspend (s2idle, see below) after 5 min idle, the rest at
+  # the plasma defaults.
   environment.etc."xdg/powerdevilrc".text = ''
     [AC][Display]
     DimDisplay=false
@@ -143,12 +160,25 @@
     [AC][SuspendAndShutdown]
     AutoSuspendAction=0
     LockScreen=false
+    [Battery][SuspendAndShutdown]
+    AutoSuspendAction=1
+    AutoSuspendIdleTimeoutSec=300
   '';
 
   # modem/ipa wedges leave D-state kworkers that hang shutdown forever
   # (dwc3/ep1in console spam, needs 15s power-button hold). arm the SoC
   # watchdog during shutdown so a hung reboot self-resets in 2min instead.
   systemd.settings.Manager.RebootWatchdogSec = "2min";
+
+  # on-device builds: 8GB RAM + full-throttle compiles OOM-killed
+  # plasmashell mid-toplevel-build (2026-11-26), and again on 2026-11-30
+  # (kernel + libcamera + pipewire in parallel took Telegram and the KDE
+  # session down) - zram swap absorbs the spikes. first added in 6c4aba8
+  # (gen-14), lost when PR #1 merged; re-applied here.
+  zramSwap = {
+    enable = true;
+    memoryPercent = 50;
+  };
 
   # wifi self-heal (2026-11-25): the ath11k firmware stalls silently - zero
   # journal trace, all paths dead, only a reboot recovered it (twice today).
@@ -244,8 +274,9 @@
   # we synthesize the same view at /var/lib/hexagonfs-fp6:
   #   hexagonfs base (acdb/dsp/sensors/socinfo from the firmware package)
   #   + android vendor sensor files (sensors-vendor package)
-  #   + the REAL persist bind-mounted in (live registry + calibration
-  #     writes; writable since the block-guard persist allowlist, ad2d13c)
+  #   + persist/sensors bind-mounted in from /var/lib/fp6-persist/sensors -
+  #     since 2026-12-04 an SD-card copy of android's registry +
+  #     calibration (see the persist block below), no longer the partition
   # the SNS framework reads configs/registry ONLY during ADSP boot, so the
   # tree and mounts must be up before the daemons (timing per the SP11
   # recipe).
@@ -256,31 +287,70 @@
     serviceConfig = {
       Type = "oneshot";
       RemainAfterExit = true;
-      ExecStart = pkgs.writeShellScript "hexagonfs-tree" ''
-        set -euo pipefail
-        T=/var/lib/hexagonfs-fp6
-        mkdir -p $T/vendor/etc/sensors
-        # hexagonfs base - FairBlobs FP6-firmware (acdb/dsp/sensors/socinfo)
-        cp -r ${pkgs.firmware-fairphone-fp6}/share/qcom/milos/Fairphone/fp6/. $T/
-        # authentic android vendor sensor files (configs + sns_reg_config)
-        cp -r ${pkgs.sensors-vendor}/share/fp6-vendor-sensors/. $T/vendor/etc/sensors/
-      '';
+      # the copy is 230 MB / 1289 files and took ~40 s of SD-card writes on
+      # every boot (2026-12-04 journal audit); it only has to run when one
+      # of the two source store paths changes, so a stamp file records them
+      ExecStart = let
+        firmware = "${pkgs.firmware-fairphone-fp6}/share/qcom/milos/Fairphone/fp6";
+        vendorSensors = "${pkgs.sensors-vendor}/share/fp6-vendor-sensors";
+      in
+        pkgs.writeShellScript "hexagonfs-tree" ''
+          set -euo pipefail
+          T=/var/lib/hexagonfs-fp6
+          stamp="${firmware} ${vendorSensors}"
+          if [ "$(cat $T/.stamp 2>/dev/null)" = "$stamp" ]; then
+            echo "hexagonfs tree up to date"
+            exit 0
+          fi
+          rm -f $T/.stamp
+          mkdir -p $T/vendor/etc/sensors
+          # hexagonfs base - FairBlobs FP6-firmware (acdb/dsp/sensors/socinfo)
+          cp -r ${firmware}/. $T/
+          # authentic android vendor sensor files (configs + sns_reg_config)
+          cp -r ${vendorSensors}/. $T/vendor/etc/sensors/
+          sync
+          echo "$stamp" > $T/.stamp
+        '';
     };
   };
 
-  # persist: the ADSP reads its pre-parsed registry here and writes
-  # calibration updates - android mounts it rw for exactly this reason.
-  # writable at the kernel level since the block-guard persist allowlist.
-  fileSystems."/mnt/vendor/persist" = {
-    device = "/dev/disk/by-partlabel/persist";
-    fsType = "ext4";
+  # persist: the ADSP reads its pre-parsed registry from
+  # /mnt/vendor/persist/sensors and writes calibration updates back.
+  # until 2026-12-04 that was android's persist partition mounted rw, and
+  # a `chown -R fastrpc` on it (gen-10) left android's own registry files
+  # owned by a uid android doesn't have - rotation broke on android. now
+  # android's persist is back to 1000:1000, guarded read-only by
+  # block-guard, and not mounted at all. nixos uses a one-time copy on the
+  # SD card instead (copied 2026-12-04, content checked by sha256):
+  #   /var/lib/fp6-persist/sensors  registry + factory calibration, fastrpc-owned
+  #   /var/lib/fp6-persist/data     fingerprint templates (modules/fingerprint.nix)
+  # the copy itself is data, not config: a fresh install starts with an
+  # empty registry (the DSP re-parses the vendor configs into it) and
+  # without factory calibration, unless the copy is restored from a backup
+  # (fw16: backups/persist-20261204-prechown.img).
+  systemd.tmpfiles.settings."10-fp6-persist" = let
+    fastrpc = {
+      user = "fastrpc";
+      group = "fastrpc";
+    };
+  in {
+    "/var/lib/fp6-persist".d = {
+      mode = "0755";
+      user = "root";
+      group = "root";
+    };
+    # Z: the whole registry stays writable for the DSP, whatever copies in
+    "/var/lib/fp6-persist/sensors" = {
+      d = fastrpc // {mode = "0775";};
+      Z = fastrpc;
+    };
+    "/var/lib/fp6-persist/sensors/registry".d = fastrpc // {mode = "0775";};
   };
 
-  # expose the live persist inside the serving tree at the DSP's path
-  fileSystems."/var/lib/hexagonfs-fp6/mnt/vendor/persist" = {
-    device = "/mnt/vendor/persist";
+  # expose it inside the serving tree at the DSP's path
+  fileSystems."/var/lib/hexagonfs-fp6/mnt/vendor/persist/sensors" = {
+    device = "/var/lib/fp6-persist/sensors";
     options = ["bind"];
-    depends = ["hexagonfs-tree.service"];
   };
 
   # hexagonrpcd-adsp-rootpd: bootstraps the ADSP root process domain.
@@ -312,11 +382,11 @@
     requires = ["hexagonrpcd-adsp-rootpd.service"];
     wantedBy = ["multi-user.target"];
     startLimitIntervalSec = 0;
-    unitConfig.RequiresMountsFor = "/var/lib/hexagonfs-fp6";
     # the sensors PD re-parses its registry at attach and writes it back
-    # (upstream hexagonrpc issues #19/#29); android leaves the persist
-    # registry root-owned - give it to the daemon user (idempotent).
-    preStart = "${pkgs.coreutils}/bin/chown -R fastrpc:fastrpc /mnt/vendor/persist/sensors/registry || true";
+    # (upstream hexagonrpc issues #19/#29), so the registry must be
+    # mounted and fastrpc-owned first (the tmpfiles rules above; the old
+    # preStart chown ran as User=fastrpc and never worked)
+    unitConfig.RequiresMountsFor = ["/var/lib/hexagonfs-fp6" "/var/lib/hexagonfs-fp6/mnt/vendor/persist/sensors"];
     serviceConfig = {
       Type = "simple";
       User = "fastrpc";
@@ -347,14 +417,27 @@
   # package = the overlay's SSC-enabled iio-sensor-proxy 3.9
   hardware.sensor.iio.enable = true;
 
-  # no auto-suspend: a suspended phone drops off usb+wifi mid-build and only
-  # a physical cable replug brings the gadget back (2026-11-24, twice, both
-  # silent in the journal). the runtime mask dies on every reboot, so make
-  # it permanent here - same four targets the runtime mask covered.
-  systemd.targets.sleep.enable = false;
-  systemd.targets.suspend.enable = false;
+  # suspend (2026-12-02, kernel batch K1): s2idle only. tested with rtcwake
+  # over tailscale, cable out, screen off: s2idle sleeps the full time and
+  # the PMIC RTC alarm wakes it, wifi + tailscale come straight back. "deep"
+  # (the kernel default) bounces back after ~50 ms, and suspending with the
+  # display on hangs the GPU (GMU stops answering, adreno -16) - powerdevil
+  # turns the screen off first, so that path is not taken. no swap partition,
+  # so hibernate stays off. suspend was masked since 2026-11-24 because the
+  # usb gadget did not come back - the resume hook below re-binds it, and
+  # powerdevil never suspends on AC (builds run on the cable).
+  systemd.sleep.settings.Sleep.MemorySleepMode = "s2idle";
   systemd.targets.hibernate.enable = false;
   systemd.targets.hybrid-sleep.enable = false;
+  powerManagement.resumeCommands = ''
+    udc=/sys/kernel/config/usb_gadget/g1/UDC
+    if [ ! -s "$udc" ]; then
+      ${pkgs.systemd}/bin/systemctl restart usb-gadget.service
+    elif ! ${pkgs.iproute2}/bin/ip -4 addr show usb0 2>/dev/null | ${pkgs.gnugrep}/bin/grep -q 172.16.42.1; then
+      ${pkgs.iproute2}/bin/ip addr add 172.16.42.1/24 dev usb0 || true
+      ${pkgs.iproute2}/bin/ip link set usb0 up || true
+    fi
+  '';
 
   # the plasma-mobile first-start wizard blocks the screen after every boot
   # and launches unconditionally: no upstream disable, no config skip flag
@@ -488,7 +571,10 @@
       echo 0x0104 > idProduct
       mkdir -p strings/0x409
       echo "nixos-fp6" > strings/0x409/product
-      echo "fp6nixos" > strings/0x409/serialnumber
+      # stable per install, but not the phone's real serial number. never
+      # fail here: this gadget is the debugging lifeline
+      sn=$(head -c 8 /etc/machine-id 2>/dev/null || true)
+      echo "''${sn:-fp6nixos}" > strings/0x409/serialnumber
       mkdir -p configs/c.1/strings/0x409
       echo "Serial+Ethernet" > configs/c.1/strings/0x409/configuration
       echo 250 > configs/c.1/MaxPower
@@ -593,7 +679,9 @@
       ];
       sph = {
         isNormalUser = true;
-        initialPassword = "changeme";
+        # yescrypt hash in secrets/sph-password.age. mutableUsers = true, so
+        # it only applies when the user is first created; passwd works after
+        hashedPasswordFile = config.age.secrets.sph-password.path;
         extraGroups = ["wheel" "networkmanager" "video" "audio" "input"];
         openssh.authorizedKeys.keys = [
           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIF9kIDv3xlBRkk8nD0i+1y/z6nYbmD/jw9LgKPCvYj1 sph@sphFW16Nixos"
@@ -665,6 +753,12 @@
     enable = true;
     enableQt5Integration = false;
   };
+  # the plasma6 module turns fwupd on by default (mkDefault, plasma6.nix),
+  # and Discover rides along with it. on this phone fwupd listed the UFS
+  # (the disk holding android, the bootloaders and the partition tables) as
+  # updatable and pulled LVFS metadata on every boot (~23 s). a UFS firmware
+  # flash must never be one tap away. off since 2026-12-04, Discover with it.
+  services.fwupd.enable = false;
   services.displayManager.sessionPackages = [pkgs.kdePackages.plasma-mobile];
 
   # phone-tuned config; hyprland has no /etc fallback so greetd passes it

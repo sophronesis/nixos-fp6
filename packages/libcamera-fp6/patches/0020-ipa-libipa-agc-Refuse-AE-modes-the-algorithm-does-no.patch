@@ -1,0 +1,74 @@
+From 5331d9358db910890480d0000873494c198da482 Mon Sep 17 00:00:00 2001
+From: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+Date: Sun, 29 Nov 2026 14:45:34 +0100
+Subject: [PATCH] ipa: libipa: agc: Refuse AE modes the algorithm does not have
+
+queueRequest() stores the AeExposureMode and the AeConstraintMode of a
+request without a check, and AgcMeanLuminance looks both up with
+std::map::at() when it computes the next exposure: a request for a mode
+AgcMeanLuminance does not have ends the process with an uncaught
+std::out_of_range.
+
+Log the request and keep the mode in force.
+
+Signed-off-by: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+---
+ src/ipa/libipa/agc.cpp | 41 +++++++++++++++++++++++++++++++++++------
+ 1 file changed, 35 insertions(+), 6 deletions(-)
+
+diff --git a/src/ipa/libipa/agc.cpp b/src/ipa/libipa/agc.cpp
+index 182dd738..c9ac9367 100644
+--- a/src/ipa/libipa/agc.cpp
++++ b/src/ipa/libipa/agc.cpp
+@@ -616,16 +616,45 @@ void AgcAlgorithm::queueRequest(const agc::Session &session, agc::ActiveState &s
+ 	if (!frameContext.autoExposureEnabled && !frameContext.autoGainEnabled)
+ 		frameContext.quantizationGain = 1.0;
+ 
++	/* AgcMeanLuminance looks a frame's modes up without a check. */
+ 	const auto &exposureMode = controls.get(controls::AeExposureMode);
+-	if (exposureMode)
+-		state.exposureMode =
+-			static_cast<controls::AeExposureModeEnum>(*exposureMode);
++	if (exposureMode) {
++		const bool known = std::visit(utils::overloaded{
++			[&](const AgcMSV &) {
++				return *exposureMode == controls::AeExposureModeNormal;
++			},
++			[&](const AgcMeanLuminance &impl) {
++				return impl.exposureModeHelpers().count(*exposureMode) > 0;
++			},
++		}, impl_);
++
++		if (known)
++			state.exposureMode =
++				static_cast<controls::AeExposureModeEnum>(*exposureMode);
++		else
++			LOG(Agc, Error)
++				<< "Unsupported AE exposure mode " << *exposureMode;
++	}
+ 	frameContext.exposureMode = state.exposureMode;
+ 
+ 	const auto &constraintMode = controls.get(controls::AeConstraintMode);
+-	if (constraintMode)
+-		state.constraintMode =
+-			static_cast<controls::AeConstraintModeEnum>(*constraintMode);
++	if (constraintMode) {
++		const bool known = std::visit(utils::overloaded{
++			[&](const AgcMSV &) {
++				return *constraintMode == controls::AeConstraintModeNormal;
++			},
++			[&](const AgcMeanLuminance &impl) {
++				return impl.constraintModes().count(*constraintMode) > 0;
++			},
++		}, impl_);
++
++		if (known)
++			state.constraintMode =
++				static_cast<controls::AeConstraintModeEnum>(*constraintMode);
++		else
++			LOG(Agc, Error)
++				<< "Unsupported AE constraint mode " << *constraintMode;
++	}
+ 	frameContext.constraintMode = state.constraintMode;
+ 
+ 	const auto &exposureValue = controls.get(controls::ExposureValue);

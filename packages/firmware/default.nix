@@ -77,6 +77,9 @@ stdenv.mkDerivation {
 
     # Venus video firmware (renamed to venus.mbn)
     install -Dm644 vpu20_2v.mbn "$dst/venus.mbn"
+    # ...and under its own name: the fp6 dts' &iris node asks for
+    # qcom/milos/fairphone/fp6/vpu20_2v.mbn (iris driver, 2026-11-30)
+    ln -s venus.mbn "$dst/vpu20_2v.mbn"
 
     # WPSS firmware
     install -Dm644 wpss.mbn -t "$dst/"

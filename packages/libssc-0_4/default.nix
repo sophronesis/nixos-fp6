@@ -27,6 +27,18 @@ stdenv.mkDerivation {
     hash = "sha256-NFF4qqkq1KhA5TGN8LjSmL1yhki2NBMTZTgA/pBvjSQ=";
   };
 
+  # gyroscope (2026-12-01): the TDK icm4x6xx gyro already streams through
+  # the gyroscope class, but every sensor ran at the first rate it
+  # advertises (12.5 Hz on the icm4x6xx accel + gyro, which offer 12.5-500
+  # Hz). 0001 makes the sample-rate property writable (picks the
+  # nearest advertised rate at or above the request), 0002 adds
+  # `ssccli --rate`, lists the gyroscope in --help and labels it rad/s.
+  # local commits on top of the 'pressure' branch, not pushed to the fork.
+  patches = [
+    ./patches/0001-sensor-keep-the-advertised-sample-rates-and-let-clie.patch
+    ./patches/0002-cli-add-rate-list-the-gyroscope-report-it-in-rad-s.patch
+  ];
+
   # protoc: libssc generates SSC protocol code from its .proto files at build
   nativeBuildInputs = [meson ninja pkg-config protobuf];
   buildInputs = [glib libgudev protobufc];

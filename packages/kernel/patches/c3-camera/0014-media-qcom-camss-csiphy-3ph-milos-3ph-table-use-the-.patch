@@ -1,0 +1,99 @@
+From 50187a61c1ce0094527e85c554e49a74a62db305 Mon Sep 17 00:00:00 2001
+From: Jorijn van der Graaf <jorijnvdgraaf@catcrafts.net>
+Date: Sun, 16 Aug 2026 20:31:35 +0200
+Subject: [PATCH 14/20] media: qcom: camss: csiphy-3ph: milos 3ph table: use
+ the 2.5 Gsps data-rate bucket
+
+The data-rate-derived tail of lane_regs_milos_3ph[] was transcribed from
+downstream datarate_221_500Msps[] -- the wrong bucket: the IMX896 main
+camera runs 2.4 Gsps per trio, which falls in datarate_221_2p5Gsps[].
+Re-transcribe from the 2.5 Gsps bucket with the same rules as before
+(standard-channel variants only, short-channel duplicates dropped,
+CDR/standard-channel param types mapped to CSIPHY_DEFAULT_PARAMS, delays
+preserved), machine-diffed against the downstream header.
+
+Nine entries change: the CDR settings 0x0278/0x0678/0x0A78
+(0x58 -> 0x20), the data-rate sensitive 0x0214/0x0614/0x0A14
+(0x20 -> 0x00), and the settle-count placeholders 0x020C/0x060C/0x0A0C
+(0x66 -> 0x22); the latter are substituted at runtime by
+csiphy_settle_cnt_calc() regardless.
+
+Assisted-by: Claude:claude-fable-5
+---
+ .../qcom/camss/camss-csiphy-3ph-1-0.c         | 26 ++++++++++---------
+ 1 file changed, 14 insertions(+), 12 deletions(-)
+
+diff --git a/drivers/media/platform/qcom/camss/camss-csiphy-3ph-1-0.c b/drivers/media/platform/qcom/camss/camss-csiphy-3ph-1-0.c
+index c25408d39..ea9bd7c4b 100644
+--- a/drivers/media/platform/qcom/camss/camss-csiphy-3ph-1-0.c
++++ b/drivers/media/platform/qcom/camss/camss-csiphy-3ph-1-0.c
+@@ -1037,8 +1037,10 @@ csiphy_lane_regs lane_regs_milos[] = {
+  * only in 3-phase mode (cam_csiphy_core.c: csiphy_3phase check before
+  * cam_csiphy_cphy_data_rate_config), so the AFE/CDR block is carried here.
+  * The mainline framework has no per-data-rate selection, so one rate is
+- * fixed; the settle-count registers are data-rate invariant and are filled
+- * in from csiphy_settle_cnt_calc(). UNTESTED: no C-PHY sensor on the FP6.
++ * fixed: the 2.5 Gsps bucket, covering the IMX896 main camera's
++ * 2.4 Gsps/trio. The settle-count register values are placeholders,
++ * substituted at runtime from csiphy_settle_cnt_calc(). UNTESTED: not
++ * yet verified against a streaming sensor.
+  */
+ static const struct
+ csiphy_lane_regs lane_regs_milos_3ph[] = {
+@@ -1119,10 +1121,10 @@ csiphy_lane_regs lane_regs_milos_3ph[] = {
+ 	{0x0A60, 0xA8, 0x00, CSIPHY_DEFAULT_PARAMS},
+ 	{0x0A84, 0x00, 0x00, CSIPHY_DEFAULT_PARAMS},
+ 	{0x0A90, 0x02, 0x00, CSIPHY_DEFAULT_PARAMS},
+-	/* AFE / CDR tuning, downstream datarate_221_500Msps (standard channel) */
++	/* AFE / CDR tuning, downstream datarate_221_2p5Gsps (standard channel) */
+ 	{0x0268, 0xF1, 0x00, CSIPHY_DEFAULT_PARAMS},
+ 	{0x0294, 0x01, 0x00, CSIPHY_DEFAULT_PARAMS},
+-	{0x0278, 0x58, 0x00, CSIPHY_DEFAULT_PARAMS},
++	{0x0278, 0x20, 0x00, CSIPHY_DEFAULT_PARAMS},
+ 	{0x0288, 0x20, 0x00, CSIPHY_DEFAULT_PARAMS},
+ 	{0x026C, 0x05, 0x00, CSIPHY_DEFAULT_PARAMS},
+ 	{0x028C, 0x37, 0x00, CSIPHY_DEFAULT_PARAMS},
+@@ -1130,7 +1132,7 @@ csiphy_lane_regs lane_regs_milos_3ph[] = {
+ 	{0x0274, 0x03, 0x00, CSIPHY_DEFAULT_PARAMS},
+ 	{0x0668, 0xF1, 0x00, CSIPHY_DEFAULT_PARAMS},
+ 	{0x0694, 0x01, 0x00, CSIPHY_DEFAULT_PARAMS},
+-	{0x0678, 0x58, 0x00, CSIPHY_DEFAULT_PARAMS},
++	{0x0678, 0x20, 0x00, CSIPHY_DEFAULT_PARAMS},
+ 	{0x0688, 0x20, 0x00, CSIPHY_DEFAULT_PARAMS},
+ 	{0x066C, 0x05, 0x00, CSIPHY_DEFAULT_PARAMS},
+ 	{0x068C, 0x37, 0x00, CSIPHY_DEFAULT_PARAMS},
+@@ -1138,24 +1140,24 @@ csiphy_lane_regs lane_regs_milos_3ph[] = {
+ 	{0x0674, 0x03, 0x00, CSIPHY_DEFAULT_PARAMS},
+ 	{0x0A68, 0xF1, 0x00, CSIPHY_DEFAULT_PARAMS},
+ 	{0x0A94, 0x01, 0x00, CSIPHY_DEFAULT_PARAMS},
+-	{0x0A78, 0x58, 0x00, CSIPHY_DEFAULT_PARAMS},
++	{0x0A78, 0x20, 0x00, CSIPHY_DEFAULT_PARAMS},
+ 	{0x0A88, 0x20, 0x00, CSIPHY_DEFAULT_PARAMS},
+ 	{0x0A6C, 0x05, 0x00, CSIPHY_DEFAULT_PARAMS},
+ 	{0x0A8C, 0x37, 0x00, CSIPHY_DEFAULT_PARAMS},
+ 	{0x0A70, 0x00, 0x00, CSIPHY_DEFAULT_PARAMS},
+ 	{0x0A74, 0x03, 0x0A, CSIPHY_DEFAULT_PARAMS},
+-	{0x020C, 0x66, 0x00, CSIPHY_SETTLE_CNT_LOWER_BYTE},
++	{0x020C, 0x22, 0x00, CSIPHY_SETTLE_CNT_LOWER_BYTE},
+ 	{0x0208, 0x00, 0x00, CSIPHY_SETTLE_CNT_HIGHER_BYTE},
+ 	{0x0210, 0x00, 0x00, CSIPHY_DEFAULT_PARAMS},
+-	{0x0214, 0x20, 0x00, CSIPHY_DEFAULT_PARAMS},
+-	{0x060C, 0x66, 0x00, CSIPHY_SETTLE_CNT_LOWER_BYTE},
++	{0x0214, 0x00, 0x00, CSIPHY_DEFAULT_PARAMS},
++	{0x060C, 0x22, 0x00, CSIPHY_SETTLE_CNT_LOWER_BYTE},
+ 	{0x0608, 0x00, 0x00, CSIPHY_SETTLE_CNT_HIGHER_BYTE},
+ 	{0x0610, 0x00, 0x00, CSIPHY_DEFAULT_PARAMS},
+-	{0x0614, 0x20, 0x00, CSIPHY_DEFAULT_PARAMS},
+-	{0x0A0C, 0x66, 0x00, CSIPHY_SETTLE_CNT_LOWER_BYTE},
++	{0x0614, 0x00, 0x00, CSIPHY_DEFAULT_PARAMS},
++	{0x0A0C, 0x22, 0x00, CSIPHY_SETTLE_CNT_LOWER_BYTE},
+ 	{0x0A08, 0x00, 0x00, CSIPHY_SETTLE_CNT_HIGHER_BYTE},
+ 	{0x0A10, 0x00, 0x00, CSIPHY_DEFAULT_PARAMS},
+-	{0x0A14, 0x20, 0x00, CSIPHY_DEFAULT_PARAMS},
++	{0x0A14, 0x00, 0x00, CSIPHY_DEFAULT_PARAMS},
+ };
+ 
+ static void csiphy_hw_version_read(struct csiphy_device *csiphy,
+-- 
+2.56.0
+
