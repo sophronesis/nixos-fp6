@@ -110,9 +110,9 @@ not in the postmarketOS table:
   `nixos-fairphone-fp6.ukb.inputMethod = false` brings maliit back
   (`kwinrc` `InputMethod` is set immutable either way, since plasma-mobile
   writes its own over it)
-- **block-guard**: brick protection for android's storage
-  (`modules/block-guard.nix`, added after the qbootctl incident). at boot it
-  makes every UFS lun nixos has no business writing to read-only at the
+- **block-guard**: protects android's partitions, added after qbootctl
+  bricked this fairphone from the linux side (`modules/block-guard.nix`).
+  at boot it makes every UFS lun nixos has no business writing to read-only at the
   kernel level, so a stray `dd` or qbootctl gets EROFS instead of eating the
   GPT slot bits. luns are picked by partition label, not by `/dev/sdX`
   letter: the modemst1/fsg lun stays writable (rmtfs keeps modem NV there),
