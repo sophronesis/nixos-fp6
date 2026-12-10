@@ -23,8 +23,12 @@
 #      refused (RPMB key programming is refused always).
 #   2. our 0001 patch: a read-only daemon refuses fprintd Delete* calls
 #      before it touches the finger map or the trustlet.
-#   3. it sees persist only through a read-only bind mount, and the unit has
-#      the real mount in ReadOnlyPaths.
+#   3. it sees the templates only through a read-only bind mount, and the
+#      unit has the source in ReadOnlyPaths. since 2026-12-04 the source is
+#      not android's persist partition but a copy of its data/ on the SD card
+#      (/var/lib/fp6-persist/data, taken with the sensor registry - see
+#      hosts/minimal). prints enrolled on android after that date are not
+#      seen; re-copy persist/data if that is ever wanted.
 #
 # kernel side: CONFIG_QCOMTEE=m (packages/kernel). the TZ memory mode stays
 # GENERIC (its Kconfig select of SHMBRIDGE loses to the base config's explicit
@@ -33,7 +37,9 @@ let
   user = "sph";
   uid = config.users.users.${user}.uid;
   state = "/var/lib/fingerprintd";
-  # android's persist, read-only, where the SFS root's symlinks point
+  # the SD-card copy of android's persist, read-only, where the SFS root's
+  # symlinks point
+  persistCopy = "/var/lib/fp6-persist";
   persistRo = "${state}/persist";
   fw = "${state}/fw/focal64.mbn";
 
@@ -115,13 +121,10 @@ in {
     SUBSYSTEM=="tee", KERNEL=="tee0", TAG+="systemd", ENV{SYSTEMD_WANTS}+="fingerprintd.service"
   '';
 
-  # android's persist is already mounted rw at /mnt/vendor/persist for the
-  # ADSP sensor registry (hosts/minimal). the fingerprint side gets its own
-  # read-only view of it.
+  # a read-only view of the SD-card persist copy (root-owned, data/ 0700)
   fileSystems.${persistRo} = {
-    device = "/mnt/vendor/persist";
+    device = persistCopy;
     options = ["bind" "ro" "nosuid" "nodev" "noexec"];
-    depends = ["/mnt/vendor/persist"];
   };
 
   # the SFS root: QTEE asks for absolute android paths and the daemon maps
@@ -161,7 +164,7 @@ in {
       # --edge-wake: wait on the sensor IRQ instead of polling for a finger.
       # never --sfs-writable / --rpmb-write (see the top of this file).
       ExecStart = "${lib.getExe pkgs.fingerprintd} --daemon --edge-wake ${lib.escapeShellArgs daemonArgs}";
-      ReadOnlyPaths = ["/mnt/vendor/persist"];
+      ReadOnlyPaths = [persistCopy];
       Restart = "on-failure";
       RestartSec = 5;
       KillMode = "mixed";

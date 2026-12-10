@@ -36,10 +36,11 @@
         lsblk -rno NAME,PARTLABEL "$1" | while read -r name label; do
           [ -n "$label" ] || continue
           [ "$label" = misc ] && continue
-          # persist: stays rw - the ADSP sensor core writes its calibration
-          # registry there on every boot (android mounts it rw for the same
-          # reason); blocking it kills all sensor bring-up (2026-11-25)
-          [ "$label" = persist ] && continue
+          # persist is guarded like the rest since 2026-12-04: the sensor
+          # registry and the fingerprint templates nixos needs were copied
+          # to /var/lib/fp6-persist and nothing mounts android's persist
+          # any more (the rw allowlist from 2026-11-25 let our chown break
+          # android's sensors)
           blockdev "$2" "/dev/$name"
         done
         echo "block-guard: $1 partitions $2 (misc kept rw for BCB)"
