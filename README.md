@@ -52,7 +52,7 @@ batch K1, last checked on the phone 2026-12-04.
 | touchscreen | ✅ works | ✅ works | |
 | **multimedia** | | | |
 | 3d acceleration | ✅ works | ✅ works | adreno 810, renderD128 |
-| audio | ❌ broken | ✅ works | speakers (2x aw88261) + handset mic work; a bluetooth headset works too, playback and its mic; earpiece untested |
+| audio | ❌ broken | ✅ works | speakers (2x aw88261) + handset mic work; a bluetooth headset works too, playback and its mic; earpiece and usb-c connected jack untested |
 | camera | 🟡 partial | 🟡 partial | ✅ main back camera (imx896)<br>✅ ultra-wide back camera (ov13b10)<br>❌ front camera (s5kkd1)<br><br>the front camera has no kernel driver anywhere yet: there is only a dts node that wires it as a generic MIPI CCS sensor, the ccs probe fails, and a failed sensor takes camss down with it, so it's dropped from the dtb. the back cameras run through libcamera + soft ISP with autofocus, one at a time (both route through the same CSID), and stills top out at the binned 4088x3072 (no 50 MP remosaic) |
 | camera flash | ✅ works | ✅ works | `white:flash` led |
 | **connectivity** | | | |
@@ -65,7 +65,7 @@ batch K1, last checked on the phone 2026-12-04.
 | sms | ✅ works | ✅ works | both directions on 2026-07-18 (older kernel), not rechecked since |
 | mobile data | ✅ works | ✅ works | LTE + 5G NR |
 | **misc** | | | |
-| fde | ✅ works | ➖ not set up | plain ext4 rootfs |
+| disk encryption | ✅ works | ➖ not set up | plain ext4 rootfs |
 | usb otg | ✅ works | ❔ untested | |
 | fingerprint | ❌ broken | ✅ works | ft9391 via fingerprintd, reuses android's enrolled prints read-only; unlocks the lock screen |
 | **sensors** | | | |
@@ -82,19 +82,29 @@ not in the postmarketOS table:
 | feature | this nixos | notes |
 |---|---|---|
 | gyroscope | ✅ works | up to 500 Hz through libssc (`ssccli`, `fp6-record`). iio-sensor-proxy has no gyro type, so normal apps don't see it |
-| ToF (vl53l3cx) | 🟡 partial | chip detected (K1 dts node + mainline vl53l1x driver), no ranging - needs ST's L3 driver |
+| ToF (proximity sensor, vl53l3cx) | 🟡 partial | chip detected (K1 dts node + mainline vl53l1x driver), no ranging - needs ST's L3 driver |
 | hw video decode | ✅ works | iris: h264 / hevc / vp9 |
 | hw video encode | 🟡 partial | encodes, but the stream claims SPS level 1.0 |
 | suspend | 🟡 partial | s2idle after 5 min idle, on battery only (never on AC). suspending with the screen on hangs the gpu; powerdevil turns the screen off first |
-| moments slider | 🟡 partial | `SW_MUTE_DEVICE` arrives, nothing handles it |
+| lime switch | 🟡 partial | `SW_MUTE_DEVICE` arrives, nothing handles it |
 | on-screen keyboard | ✅ works | fp6-ukb swipe keyboard as kwin's input method |
 | eSIM | ❔ untested | |
 
 ## what this config does differently
 
-- **keyboard**: kwin `InputMethod` points at a desktop file with an
-  *absolute* store exec path - the upstream bare-name exec fails silently
-  at kwin session start (zero log trace, 2026-11-24)
+- **keyboard**: `fp6-ukb` (`packages/fp6-ukb`, `modules/ukb.nix`), our
+  rewrite of android's [Unexpected Keyboard](https://github.com/Julow/Unexpected-Keyboard)
+  for KWin, in python. it reads Unexpected Keyboard's own XML layouts
+  (EN/UA/RU, swipe up/down on space to switch): tap a key for its centre
+  symbol, swipe towards one of 8 directions for the symbol drawn there, and
+  real Ctrl/Alt/Meta/Fn modifiers. it's KWin's input method since
+  2026-11-28, the slot maliit had: KWin starts it and shows its panel for
+  every text field, the lock screen included. keys go out through uinput,
+  each press buzzes the haptics motor, a clipboard pane keeps the last 20
+  copies, and key sizes match the android app.
+  `nixos-fairphone-fp6.ukb.inputMethod = false` brings maliit back
+  (`kwinrc` `InputMethod` is set immutable either way, since plasma-mobile
+  writes its own over it)
 - **no suspend**: all sleep targets disabled (`systemd.targets.*`) - a
   suspended phone drops off usb+wifi mid-build and only a cable replug
   revives the gadget
@@ -157,8 +167,10 @@ nix-env -p /nix/var/nix/profiles/system --set /root/result-top
 /reroot
 ```
 
-full image builds for the sd card need an aarch64 builder (the on-device
-kernel build takes 3-6 h and once corrupted the store - avoid).
+full sd-card images (`rootfs-image-minimal`) need an aarch64 builder: the
+phone itself or the mac's colima VM. kernel builds on the phone go through
+ccache (see above): ~15-35 min for a patch batch, longer after a kernel config
+change, which invalidates most of the cache.
 
 ## dual boot
 
@@ -188,6 +200,7 @@ re-imaging the phone (host keys regenerate).
   modules, the qrtr family (qrtr, qmic, rmtfs, pd-mapper, tqftpserv + their
   firmware-path patches), pil-squasher and the firmware/kernel package
   skeletons all started from it, then got adapted to the fp6 (SM7635/milos)
+- device status wiki: [nura wiki - fairphone-fp6](https://wiki.nura.eco/wiki/Fairphone_(Gen._6)_(fairphone-fp6))
 - kernel: [milos-mainline/linux](https://github.com/milos-mainline/linux)
 - [Catcrafts](https://catcrafts.net/about) (Jorijn van der Graaf, "TheMightyCat"),
   who brought most of the fp6 up on postmarketOS:
@@ -210,9 +223,11 @@ re-imaging the phone (host keys regenerate).
   platform + ultra-wide bring-up that batch C1+C2 is rebased from (taken from
   catcrafts' tree); David Heidelberg (with Petr Hodina) wrote the camss C-PHY
   series, C3 0001-0009
-- device status wiki: [nura wiki - fairphone-fp6](https://wiki.nura.eco/wiki/Fairphone_(Gen._6)_(fairphone-fp6))
 - sensor stack: port of [nura/pmaports MR 7405](https://gitlab.nura.eco/nura/pmaports/-/merge_requests/7405)
   - libssc by Dylan Van Assche, hexagonrpcd from linux-msm, hexagonfs
     firmware from [FairBlobs/FP6-firmware](https://github.com/FairBlobs/FP6-firmware)
+- on-screen keyboard: `fp6-ukb` is a rewrite of android's
+  [Julow/Unexpected-Keyboard](https://github.com/Julow/Unexpected-Keyboard)
+  and ships its XML layouts
 - alpine packaging reference: community/hexagonrpcd, community/libssc,
   community/iio-sensor-proxy
